@@ -27,6 +27,10 @@ No test suite is configured.
 
 A "charge" meter and step names in the header show progress toward the scratch card.
 
+### WhatsApp win confirmation (Twilio)
+
+`sendWinConfirmation` in `google-apps-script/Code.gs` sends one WhatsApp message to a winner after the `profile` action, only if the `TWILIO_*` script properties are set. The message ID in the sheet (column T) makes it idempotent; failures never block saving the contact. Setup and the template text: `google-apps-script/INSTALLATION.md`. Tests: `npm test`.
+
 ### Demo mode
 
 Open the app with `?demo=1` (alternates win/lose), `?demo=win` or `?demo=lose`. `demoRequest` in `App.jsx` replaces the API: no network call, nothing stored, a "Mode démo" badge is shown. Use it to test the game on a Vercel preview, which has no `WEBHOOK_URL`.

@@ -11,6 +11,9 @@ import { IoChevronBack, IoCheckmark, IoChevronForward, IoGiftOutline, IoCutOutli
 
 const PARTICIPATION_KEY = "beaufort-opening-participation-v2";
 
+// Mettre VITE_WHATSAPP_CONFIRMATION=true quand l’envoi Twilio est actif, pour en informer le client avant.
+const CONFIRMATION_NOTICE = import.meta.env.VITE_WHATSAPP_CONFIRMATION === "true";
+
 const DEMO_MODE = (() => {
   try { return new URLSearchParams(window.location.search).get("demo"); } catch { return null; }
 })();
@@ -591,6 +594,7 @@ function App() {
   const { register, handleSubmit, formState: { errors }, getValues, reset, setValue } = useForm();
   const [contactSaved, setContactSaved] = useState(false);
   const [resultPane, setResultPane] = useState("prize");
+  const [confirmationSent, setConfirmationSent] = useState(false);
   const [marketingConsent, setMarketingConsent] = useState(false);
 
   const startNewGame = () => {
@@ -606,6 +610,7 @@ function App() {
     setPromoCode("");
     setContactSaved(false);
     setResultPane("prize");
+    setConfirmationSent(false);
     setMarketingConsent(false);
     setValue('fullName', '');
     setValue('whatsapp', '');
@@ -752,6 +757,7 @@ function App() {
       });
       if (!result.saved || !result.revealed) throw new Error("Tes coordonnées n’ont pas pu être associées à ton résultat.");
       setContactSaved(true);
+      setConfirmationSent(result.confirmation === "sent");
       setResultPane("share");
       setMarketingConsent(Boolean(result.marketingConsent));
     } catch (error) {
@@ -975,7 +981,7 @@ function App() {
                           <div className="screen-heading">
                             <p className="section-label">{wonReward.id !== 0 ? "Réclamer mon cadeau" : "Garder le contact (facultatif)"}</p>
                             <h1 className="screen-title">Tes coordonnées.</h1>
-                            <p className="screen-description">{wonReward.id !== 0 ? "Pour associer ton cadeau à ton identité et le réclamer au salon." : "Si tu veux que le salon puisse te recontacter."}</p>
+                            <p className="screen-description">{wonReward.id !== 0 ? "Pour associer ton cadeau à ton identité et le réclamer au salon." + (CONFIRMATION_NOTICE ? " Ton code te sera aussi envoyé sur WhatsApp." : "") : "Si tu veux que le salon puisse te recontacter."}</p>
                           </div>
                           <div className="form-fields">
                             <Input label="Nom et prénom" type="text" autoComplete="name" placeholder="Ex : Yao Kouassi" {...register("fullName", { required: "Ton nom et ton prénom sont requis", validate: (value) => value.trim().split(/\s+/).length >= 2 || "Saisis ton nom et ton prénom" })} error={errors.fullName?.message} />
@@ -995,7 +1001,7 @@ function App() {
                           <div className="screen-heading">
                             <p className="section-label">{wonReward.id !== 0 ? "Cadeau associé" : "Merci !"}</p>
                             <h1 className="screen-title">C’est noté{getValues("fullName") ? `, ${getValues("fullName").trim().split(/\s+/)[0]}` : ""}.</h1>
-                            <p className="screen-description">{marketingConsent ? "Ton accord pour recevoir des actualités est enregistré." : "Tu ne recevras pas de messages promotionnels."}</p>
+                            <p className="screen-description">{[confirmationSent && "Ton code vient d’être envoyé sur WhatsApp.", marketingConsent ? "Ton accord pour recevoir des actualités est enregistré." : "Tu ne recevras pas de messages promotionnels."].filter(Boolean).join(" ")}</p>
                           </div>
                           <ShareResult reward={wonReward} promoCode={promoCode} firstName={getValues("fullName")} contactSaved={contactSaved} />
                           <div className="form-action">

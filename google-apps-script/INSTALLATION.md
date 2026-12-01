@@ -32,7 +32,33 @@ Le diagnostic `SETUP_REQUIRED` indique que setupBeaufort n’a pas été exécut
 
 ## Résultat et WhatsApp
 
-Le résultat est conservé dans Google Sheets et réaffiché dans l’application après rechargement. Aucune coordonnée n’est demandée avant le jeu. Un gagnant doit saisir son nom complet (au moins deux éléments, nom et prénom) et son numéro WhatsApp pour réclamer son cadeau ; l’application les ajoute à sa ligne de participation (colonnes B, C et Q), et le menu de validation refuse un code gagnant sans ces coordonnées. Le consentement aux actualités/offres WhatsApp est une case séparée, facultative et décochée par défaut : il est stocké en colonnes V (Oui/Non) et W (date d’accord), sans conditionner le cadeau. Les anciens joueurs sans choix enregistré ne doivent pas être considérés comme consentants. Pour un non-gagnant, les coordonnées restent facultatives et Rejouer est disponible sans inscription. Un gagnant inscrit peut ouvrir lui-même WhatsApp pour envoyer au salon un message prérempli avec son code, ou inviter un proche à jouer. Aucun message automatique n’est envoyé via Green API. Les anciennes coordonnées déjà dans la feuille restent conservées.
+Le résultat est conservé dans Google Sheets et réaffiché dans l’application après rechargement. Aucune coordonnée n’est demandée avant le jeu. Un gagnant doit saisir son nom complet (au moins deux éléments, nom et prénom) et son numéro WhatsApp pour réclamer son cadeau ; l’application les ajoute à sa ligne de participation (colonnes B, C et Q), et le menu de validation refuse un code gagnant sans ces coordonnées. Le consentement aux actualités/offres WhatsApp est une case séparée, facultative et décochée par défaut : il est stocké en colonnes V (Oui/Non) et W (date d’accord), sans conditionner le cadeau. Les anciens joueurs sans choix enregistré ne doivent pas être considérés comme consentants. Pour un non-gagnant, les coordonnées restent facultatives et Rejouer est disponible sans inscription. Un gagnant inscrit peut ouvrir lui-même WhatsApp pour envoyer au salon un message prérempli avec son code, ou inviter un proche à jouer. Les confirmations de gain peuvent être envoyées par Twilio (voir ci-dessous) ; aucun autre message automatique n’est envoyé. Les anciennes coordonnées déjà dans la feuille restent conservées.
 
 Pour activer le consentement, remplacer le code complet par `Code.gs`, enregistrer et exécuter `setupBeaufort` afin d’ajouter les colonnes V et W sans supprimer les réponses existantes. Puis **Déployer → Gérer les déploiements → crayon → Nouvelle version → Déployer**, sur le déploiement existant. L’URL `/exec` et la configuration Vercel restent les mêmes. Mettre Apps Script à jour avant de redéployer le frontend Vercel.
 
+## Confirmation de gain par WhatsApp (Twilio)
+
+Après l’enregistrement du nom et du WhatsApp d’un **gagnant**, le script envoie une seule fois un message avec son lot et son code. Il n’envoie rien à un non-gagnant, rien sans coordonnées, et rien tant que Twilio n’est pas configuré. Un échec d’envoi n’empêche jamais l’enregistrement des coordonnées.
+
+**Réglages** (Apps Script → Paramètres du projet → Propriétés du script ; ne jamais les écrire dans le code ni dans la feuille) :
+
+| Propriété | Valeur |
+|---|---|
+| `TWILIO_ACCOUNT_SID` | Account SID du compte Twilio (commence par `AC`) |
+| `TWILIO_AUTH_TOKEN` | Jeton d’authentification Twilio |
+| `TWILIO_WHATSAPP_FROM` | Numéro expéditeur, ex. `whatsapp:+14155238886` (bac à sable) |
+| `TWILIO_CONTENT_SID` | Facultatif : identifiant du modèle approuvé (commence par `HX`) |
+
+Puis **Déployer → Gérer les déploiements → crayon → Nouvelle version**. Le diagnostic `?action=health` retourne `automaticWhatsApp: true` quand les trois premières propriétés sont renseignées.
+
+**Test avec le bac à sable Twilio (gratuit, sans validation)** : dans la console Twilio, ouvrir *Messaging → Try it out → Send a WhatsApp message*, puis envoyer depuis le téléphone de test le code `join …` indiqué au numéro du bac à sable. Seuls les numéros qui ont rejoint le bac à sable reçoivent des messages ; le texte libre fonctionne alors sans modèle. Faire une participation gagnante avec ce numéro : la ligne passe à « Confirmation envoyée » (colonnes **WhatsApp statut** et **WhatsApp ID message**).
+
+**Production** : enregistrer le numéro WhatsApp Business du salon dans Twilio (compte Meta Business vérifié), puis créer un **modèle de catégorie Utility** et le faire approuver. Un message sortant hors de la fenêtre de 24 h n’est accepté que sous forme de modèle. Texte proposé, avec les variables `{{1}}` prénom, `{{2}}` lot, `{{3}}` code :
+
+> Bonjour {{1}}, félicitations ! Tu as gagné « {{2}} » chez Le BeauFORT BarberShop. Ton code : {{3}}. Présente-le au salon lors de ta prochaine visite (utilisable une seule fois). À très vite !
+
+Renseigner ensuite `TWILIO_CONTENT_SID` et le numéro de production dans `TWILIO_WHATSAPP_FROM`.
+
+**Suivi** : « WhatsApp statut » indique « Confirmation envoyée » ou « Échec envoi : <code Twilio> » (63016 : message hors modèle ; 63015 / 63024 : numéro non joignable ou non rejoint au bac à sable). Le menu **Le BeauFORT BarberShop → Renvoyer les confirmations en échec** relance les envois en échec. Une confirmation déjà envoyée n’est jamais renvoyée.
+
+**Information du client** : mettre `VITE_WHATSAPP_CONFIRMATION=true` dans les variables Vercel quand l’envoi est actif ; l’écran « Tes coordonnées » indique alors que le code sera envoyé sur WhatsApp. L’écran suivant n’affiche « Ton code vient d’être envoyé sur WhatsApp » que si le script a confirmé l’envoi.

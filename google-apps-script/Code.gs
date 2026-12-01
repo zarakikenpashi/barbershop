@@ -7,7 +7,8 @@ const HEADERS = ['Date', 'Nom', 'WhatsApp', 'Tranche d’âge', 'Coupe', 'Accuei
 
 function onOpen() {
   SpreadsheetApp.getUi().createMenu('Le BeauFORT BarberShop')
-    .addItem('Vérifier / utiliser un code', 'redeemPromoCode').addToUi();
+    .addItem('Vérifier / utiliser un code', 'redeemPromoCode')
+    .addItem('Renvoyer les confirmations en échec', 'retryFailedConfirmations').addToUi();
 }
 
 function setupBeaufort() {
@@ -97,7 +98,7 @@ function doGet(event) {
   }
   try {
     getResponseSheet();
-    return jsonResult({ ok: true, revision: 'identity-after-result-v6', unlimitedPlays: true, optionalAge: true, automaticWhatsApp: false, marketingConsent: true });
+    return jsonResult({ ok: true, revision: 'identity-after-result-v6', unlimitedPlays: true, optionalAge: true, automaticWhatsApp: Boolean(twilioConfig()), marketingConsent: true });
   } catch {
     return jsonResult({ ok: false, code: 'SETUP_REQUIRED', message: 'Le service de participation n’est pas encore configuré. Merci de prévenir le salon.' });
   }
@@ -170,6 +171,7 @@ function doPost(event) {
         sheet.getRange(rowNumber, 15).setValue(row[14]);
         sheet.getRange(rowNumber, 19).setValue('Résultat affiché dans l’application');
       }
+      let confirmation = null;
       if (data.action === 'profile') {
         if (!row[14]) return jsonResult({ ok: false, message: 'Révèle ton résultat avant d’enregistrer tes coordonnées.' });
         const rawContact = String(data.contact || '').trim();
@@ -188,8 +190,11 @@ function doPost(event) {
         sheet.getRange(rowNumber, 22, 1, 2).setValues([[consent ? 'Oui' : 'Non', consentDate]]);
         row[21] = consent ? 'Oui' : 'Non';
         row[22] = consentDate;
+        confirmation = sendWinConfirmation(sheet, rowNumber, row);
       }
-      return jsonResult(participationResult(row));
+      const outcome = participationResult(row);
+      if (confirmation) outcome.confirmation = confirmation;
+      return jsonResult(outcome);
     }
     if (data.action === 'status') return jsonResult({ ok: true, saved: false, revealed: false });
     if (data.action === 'reveal') return jsonResult({ ok: false, message: 'Envoie ton avis avant de jouer.' });
@@ -268,4 +273,99 @@ function redeemPromoCode() {
 function safeText(value) {
   const text = String(value == null ? '' : value).slice(0, 5000);
   return /^[=+\-@\s]/.test(text) ? "'" + text : text;
+}
+
+// --- Confirmation de gain par WhatsApp (Twilio) ---------------------------------------------
+// Réglages dans Apps Script : Paramètres du projet → Propriétés du script.
+//   TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_WHATSAPP_FROM (ex. whatsapp:+14155238886)
+//   TWILIO_CONTENT_SID (facultatif) : modèle approuvé, variables {{1}} prénom, {{2}} lot, {{3}} code.
+// Sans ces réglages, aucun message n'est envoyé. Jamais de jeton dans le code ni dans la feuille.
+function twilioConfig() {
+  const properties = PropertiesService.getScriptProperties();
+  const sid = properties.getProperty('TWILIO_ACCOUNT_SID');
+  const token = properties.getProperty('TWILIO_AUTH_TOKEN');
+  const from = properties.getProperty('TWILIO_WHATSAPP_FROM');
+  if (!sid || !token || !from) return null;
+  return {
+    sid: sid, token: token,
+    from: from.indexOf('whatsapp:') === 0 ? from : 'whatsapp:' + from,
+    contentSid: properties.getProperty('TWILIO_CONTENT_SID') || '',
+  };
+}
+
+function winMessageParts(row) {
+  const name = String(row[1] || '').replace(/^'/, '').trim();
+  return {
+    firstName: name.split(/\s+/)[0] || 'toi',
+    prize: PRIZES[Number(row[17])] || '',
+    code: String(row[10] || ''),
+  };
+}
+
+function winMessageBody(parts) {
+  return 'Bonjour ' + parts.firstName + ', félicitations ! Tu as gagné « ' + parts.prize + ' » chez Le BeauFORT BarberShop.\n' +
+    'Ton code : ' + parts.code + '\n' +
+    'Présente-le au salon lors de ta prochaine visite (utilisable une seule fois). À très vite !';
+}
+
+// Envoie une seule fois (colonne « WhatsApp ID message » = preuve d'envoi). Ne fait jamais échouer l'enregistrement.
+function sendWinConfirmation(sheet, rowNumber, row) {
+  const config = twilioConfig();
+  if (!config) return 'disabled';
+  if (!Number(row[17]) || !row[10] || !row[16] || !row[1]) return 'skipped';
+  if (row[19]) return 'sent';
+  const parts = winMessageParts(row);
+  const payload = { To: 'whatsapp:+' + row[16], From: config.from };
+  if (config.contentSid) {
+    payload.ContentSid = config.contentSid;
+    payload.ContentVariables = JSON.stringify({ 1: parts.firstName, 2: parts.prize, 3: parts.code });
+  } else {
+    payload.Body = winMessageBody(parts);
+  }
+  let status;
+  let messageId = '';
+  try {
+    const response = UrlFetchApp.fetch('https://api.twilio.com/2010-04-01/Accounts/' + config.sid + '/Messages.json', {
+      method: 'post',
+      payload: payload,
+      headers: { Authorization: 'Basic ' + Utilities.base64Encode(config.sid + ':' + config.token) },
+      muteHttpExceptions: true,
+    });
+    const code = response.getResponseCode();
+    let body = {};
+    try { body = JSON.parse(response.getContentText() || '{}'); } catch { body = {}; }
+    if (code >= 200 && code < 300 && body.sid) {
+      messageId = String(body.sid);
+      status = 'Confirmation envoyée';
+    } else {
+      status = 'Échec envoi : ' + (body.code || code);
+    }
+  } catch {
+    status = 'Échec envoi : réseau';
+  }
+  row[18] = status;
+  row[19] = messageId;
+  sheet.getRange(rowNumber, 19, 1, 2).setValues([[status, messageId]]);
+  return messageId ? 'sent' : 'failed';
+}
+
+// Menu : renvoie les confirmations restées en échec (numéro corrigé, réseau, compte Twilio).
+function retryFailedConfirmations() {
+  const ui = SpreadsheetApp.getUi();
+  if (!twilioConfig()) { ui.alert('Twilio n’est pas configuré dans les propriétés du script.'); return; }
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  let sent = 0;
+  let failed = 0;
+  try {
+    const sheet = getResponseSheet();
+    if (sheet.getLastRow() < 2) { ui.alert('Aucune confirmation à renvoyer.'); return; }
+    const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, HEADERS.length).getValues();
+    rows.forEach(function (row, index) {
+      if (String(row[18]).indexOf('Échec envoi') !== 0) return;
+      const result = sendWinConfirmation(sheet, index + 2, row);
+      if (result === 'sent') sent++; else if (result === 'failed') failed++;
+    });
+  } finally { lock.releaseLock(); }
+  ui.alert('Confirmations envoyées : ' + sent + '\nEn échec : ' + failed);
 }

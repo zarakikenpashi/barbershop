@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { Buffer } from 'node:buffer';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import test from 'node:test';
@@ -13,7 +14,8 @@ const feedback = {
   sourceDecouverte: 'WhatsApp', avis: 'Accueil agréable',
 };
 
-function service(draw = 0.01) {
+function service(draw = 0.01, options = {}) {
+  const alerts = [];
   const rows = [];
   let locked = false;
   let lockWaits = 0;
@@ -50,21 +52,21 @@ function service(draw = 0.01) {
   };
   const context = vm.createContext({
     Math: Object.assign(Object.create(Math), { random: () => { draws++; return draw; } }),
-    PropertiesService: { getScriptProperties: () => ({ getProperty: key => key === 'SPREADSHEET_ID' ? 'test-sheet' : null }) },
-    SpreadsheetApp: { openById: () => ({ getSheetByName: () => sheet }) },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: key => key === 'SPREADSHEET_ID' ? 'test-sheet' : (options.properties?.[key] ?? null) }) },
+    SpreadsheetApp: { openById: () => ({ getSheetByName: () => sheet }), getUi: () => ({ alert: message => alerts.push(message) }) },
     LockService: { getScriptLock: () => ({
       waitLock: () => { assert.equal(locked, false); locked = true; lockWaits++; },
       hasLock: () => locked,
       releaseLock: () => { locked = false; },
     }) },
-    Utilities: { getUuid: () => (++uuidCount).toString(16).padStart(8, '0') + '-cccc-4ccc-cccc-cccccccccccc' },
+    Utilities: { base64Encode: value => Buffer.from(value).toString('base64'), getUuid: () => (++uuidCount).toString(16).padStart(8, '0') + '-cccc-4ccc-cccc-cccccccccccc' },
     ContentService: { createTextOutput: text => ({ setMimeType: () => text }), MimeType: { JSON: 'json' } },
-    UrlFetchApp: { fetch: () => { throw new Error('La participation ne doit pas appeler une API de messagerie.'); } },
+    UrlFetchApp: { fetch: options.fetch || (() => { throw new Error('La participation ne doit pas appeler une API de messagerie.'); }) },
     console,
   });
   vm.runInContext(script, context);
   return {
-    rows, context, sheet, ranges,
+    rows, context, sheet, ranges, alerts,
     draws: () => draws,
     lockWaits: () => lockWaits,
     request: data => JSON.parse(context.doPost({ postData: { contents: JSON.stringify(data) } })),
@@ -286,4 +288,79 @@ test('un seul budget de temps pour le contrôle Google et la participation', asy
   });
   assert.equal(participationFailure({name:'TimeoutError'}).code, 'GOOGLE_TIMEOUT');
   assert.match(participationFailure({name:'AbortError'}).message, /pas comptée deux fois/);
+});
+
+const twilio = { TWILIO_ACCOUNT_SID: 'ACtest', TWILIO_AUTH_TOKEN: 'secret-token', TWILIO_WHATSAPP_FROM: '+14155238886' };
+const reply = (code, body) => ({ getResponseCode: () => code, getContentText: () => JSON.stringify(body) });
+const claim = app => {
+  app.request({ ...feedback, nomPrenom: '', contact: '' });
+  app.request({ action: 'reveal', participationId: id });
+  return app.request({ action: 'profile', participationId: id, nomPrenom: 'Yao Koffi', contact: '+225 05 05 05 05 05' });
+};
+
+test('confirmation de gain Twilio : envoyée une seule fois, avec code, lot et prénom', () => {
+  const calls = [];
+  const app = service(0.01, { properties: twilio, fetch: (url, request) => { calls.push({ url, request }); return reply(201, { sid: 'SM123' }); } });
+  const result = claim(app);
+  assert.equal(result.confirmation, 'sent');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, 'https://api.twilio.com/2010-04-01/Accounts/ACtest/Messages.json');
+  assert.equal(calls[0].request.payload.To, 'whatsapp:+2250505050505');
+  assert.equal(calls[0].request.payload.From, 'whatsapp:+14155238886');
+  assert.match(calls[0].request.payload.Body, /Yao/);
+  assert.match(calls[0].request.payload.Body, /Coupe gratuite/);
+  assert.ok(calls[0].request.payload.Body.includes(app.rows[0][10]));
+  assert.equal(calls[0].request.headers.Authorization, 'Basic ' + Buffer.from('ACtest:secret-token').toString('base64'));
+  assert.equal(app.rows[0][18], 'Confirmation envoyée');
+  assert.equal(app.rows[0][19], 'SM123');
+  assert.equal(JSON.stringify(app.rows).includes('secret-token'), false);
+  app.request({ action: 'profile', participationId: id, nomPrenom: 'Yao Koffi', contact: '+225 05 05 05 05 05' });
+  assert.equal(calls.length, 1);
+});
+
+test('confirmation Twilio : modèle approuvé avec variables prénom, lot et code', () => {
+  const calls = [];
+  const app = service(0.01, { properties: { ...twilio, TWILIO_CONTENT_SID: 'HXmodele' }, fetch: (url, request) => { calls.push(request.payload); return reply(201, { sid: 'SM1' }); } });
+  claim(app);
+  assert.equal(calls[0].ContentSid, 'HXmodele');
+  assert.equal(calls[0].Body, undefined);
+  const variables = JSON.parse(calls[0].ContentVariables);
+  assert.equal(variables[1], 'Yao');
+  assert.equal(variables[2], 'Coupe gratuite');
+  assert.equal(variables[3], app.rows[0][10]);
+});
+
+test('confirmation Twilio : pas de message sans réglages ni pour une participation perdante', () => {
+  const none = service(0.01);
+  assert.equal(claim(none).confirmation, 'disabled');
+  assert.equal(none.rows[0][19], '');
+  let calls = 0;
+  const lost = service(0.9, { properties: twilio, fetch: () => { calls++; return reply(201, { sid: 'SM1' }); } });
+  assert.equal(claim(lost).confirmation, 'skipped');
+  assert.equal(calls, 0);
+  assert.equal(JSON.parse(lost.context.doGet({ parameter: { action: 'health' } })).automaticWhatsApp, true);
+  assert.equal(JSON.parse(none.context.doGet({ parameter: { action: 'health' } })).automaticWhatsApp, false);
+});
+
+test('confirmation Twilio : un échec n’empêche pas d’enregistrer les coordonnées et peut être renvoyé', () => {
+  let mode = 'refus';
+  const app = service(0.01, { properties: twilio, fetch: () => {
+    if (mode === 'réseau') throw new Error('timeout');
+    if (mode === 'refus') return reply(400, { code: 63016 });
+    return reply(201, { sid: 'SM9' });
+  } });
+  const refused = claim(app);
+  assert.equal(refused.saved, true);
+  assert.equal(refused.nomPrenom, 'Yao Koffi');
+  assert.equal(refused.confirmation, 'failed');
+  assert.equal(app.rows[0][18], 'Échec envoi : 63016');
+  assert.equal(app.rows[0][19], '');
+  mode = 'réseau';
+  app.request({ action: 'profile', participationId: id, nomPrenom: 'Yao Koffi', contact: '+225 05 05 05 05 05' });
+  assert.equal(app.rows[0][18], 'Échec envoi : réseau');
+  mode = 'ok';
+  app.context.retryFailedConfirmations();
+  assert.equal(app.rows[0][18], 'Confirmation envoyée');
+  assert.equal(app.rows[0][19], 'SM9');
+  assert.match(app.alerts.at(-1), /envoyées : 1/);
 });

@@ -137,13 +137,11 @@ const ShareResult = ({ reward, promoCode, firstName, contactSaved }) => {
           <IoLogoWhatsapp aria-hidden="true" /> Écrire au salon sur WhatsApp
         </a>
       )}
-      <p className="field-help">Le résultat reste disponible ici. À toi de choisir si tu veux le partager.</p>
-      {reward.id !== 0 && !contactSaved && <p className="field-help">Enregistre d’abord tes coordonnées ci-dessus pour écrire au salon avec ton code.</p>}
       <a className="app-button button-secondary" href={'https://wa.me/?text=' + encodeURIComponent(text + '\n' + url)} target="_blank" rel="noopener noreferrer">
         <IoLogoWhatsapp aria-hidden="true" /> Inviter un proche sur WhatsApp
       </a>
       <button type="button" className="text-button" onClick={shareElsewhere}>Partager ailleurs</button>
-      <p className="field-help" role="status" aria-live="polite">{shareNotice}</p>
+      {shareNotice && <p className="field-help" role="status" aria-live="polite">{shareNotice}</p>}
     </div>
   );
 };
@@ -176,7 +174,9 @@ const StepHeader = ({ step, onBack }) => (
         <span>Retour</span>
       </button>
       <span className="navigation-logo"><img src="/logo-wide.png" alt="Le Beaufort Barbershop" /></span>
-      <span className="step-counter">{step - 1} sur {TOTAL_STEPS}</span>
+      <span className="step-counter" role="img" aria-label={`Étape ${step - 1} sur ${TOTAL_STEPS}, carte chargée à ${Math.round(stepProgress(step))} %`}>
+        <span className="charge-ring" style={{ "--p": `${stepProgress(step)}%` }}><span><IoGiftOutline /></span></span>
+      </span>
     </div>
     <ProgressBar step={step} />
     <div className="step-names" aria-hidden="true">
@@ -290,9 +290,6 @@ const EmojiRating = ({ value, onChange, error }) => (
         </button>
       ))}
     </div>
-    <p className={`rating-caption ${value ? "has-rating" : ""}`} aria-live="polite">
-      {value ? `${value} / 5 — ${value <= 2 ? "À améliorer" : value === 3 ? "Satisfaisant" : value === 4 ? "Très bien" : "Excellent"}` : "Choisis une note"}
-    </p>
     {error && (
       <span className="field-error">{error}</span>
     )}
@@ -327,7 +324,7 @@ const PromoCodeCard = ({ code }) => {
           {copied ? "Copié" : "Copier"}
         </span>
       </button>
-      <p className="footnote">À présenter au salon lors de ta prochaine visite. Utilisable une seule fois.</p>
+      <p className="footnote">À présenter au salon. Utilisable une seule fois.</p>
     </div>
   );
 };
@@ -362,20 +359,6 @@ const WinMessage = ({ reward, promoCode }) => {
         )}
       </div>
     </>
-  );
-};
-
-const ChargeMeter = ({ step }) => {
-  const remaining = TOTAL_STEPS + 1 - step;
-  const pct = Math.round(stepProgress(step));
-  return (
-    <div className="charge">
-      <div className="charge-ring" style={{ "--p": `${pct}%` }} aria-hidden="true"><span><IoGiftOutline /></span></div>
-      <div role="status">
-        <strong>{remaining === 0 ? "Carte chargée !" : "Ta carte se charge…"}</strong>
-        <small>{remaining === 0 ? "Trouve 3 symboles identiques." : remaining === 1 ? "Plus qu’une étape avant le grattage." : `Encore ${remaining} étapes avant le grattage.`}</small>
-      </div>
-    </div>
   );
 };
 
@@ -535,8 +518,8 @@ const ScratchCard = ({ width = 300, height = 300, finishPercent = 40, onComplete
       <div
         className="scratch-surface"
         style={{
-          width: `min(85vw, ${width}px)`,
-          height: `min(85vw, ${height}px)`,
+          width: `min(85vw, ${width}px, 38dvh)`,
+          height: `min(85vw, ${height}px, 38dvh)`,
           userSelect: "none",
           WebkitUserSelect: "none",
           touchAction: "none",
@@ -586,6 +569,7 @@ function App() {
 
   const { register, handleSubmit, formState: { errors }, getValues, reset, setValue } = useForm();
   const [contactSaved, setContactSaved] = useState(false);
+  const [resultPane, setResultPane] = useState("prize");
   const [marketingConsent, setMarketingConsent] = useState(false);
 
   const startNewGame = () => {
@@ -600,6 +584,7 @@ function App() {
     setWonReward(null);
     setPromoCode("");
     setContactSaved(false);
+    setResultPane("prize");
     setMarketingConsent(false);
     setValue('fullName', '');
     setValue('whatsapp', '');
@@ -635,6 +620,7 @@ function App() {
           setValue('fullName', result.nomPrenom || '');
           setValue('whatsapp', result.contact || '');
           setContactSaved(Boolean(result.nomPrenom && result.contact));
+          if (result.nomPrenom && result.contact) setResultPane("share");
           setMarketingConsent(Boolean(result.marketingConsent));
         }
       }
@@ -738,6 +724,7 @@ function App() {
       });
       if (!result.saved || !result.revealed) throw new Error("Tes coordonnées n’ont pas pu être associées à ton résultat.");
       setContactSaved(true);
+      setResultPane("share");
       setMarketingConsent(Boolean(result.marketingConsent));
     } catch (error) {
       setRequestError(error.message);
@@ -778,10 +765,10 @@ function App() {
                 <p className="screen-description">Donne ton avis en une minute, puis gratte ta carte pour tenter de gagner un lot.</p>
               </div>
               <ul className="prize-strip" aria-label="Lots à gagner">
-                {PRIZES_BY_TIER.map((reward) => (
-                  <li key={reward.id} className="prize-chip">
-                    <strong>{reward.title}</strong>
-                    <span className={`tier tier-${reward.tier}`}>{reward.tier.toUpperCase()}</span>
+                {PRIZE_TIERS.map((tier) => (
+                  <li key={tier} className="prize-chip">
+                    <span className={`tier tier-${tier}`}>{tier.toUpperCase()}</span>
+                    {PRIZES_BY_TIER.filter((reward) => reward.tier === tier).map((reward) => <strong key={reward.id}>{reward.title}</strong>)}
                   </li>
                 ))}
               </ul>
@@ -800,15 +787,14 @@ function App() {
 
             <div key={step} className="flow-content">
               {requestError && <div role="alert" className="error-message"><IoAlertCircleOutline aria-hidden="true" /><p>{requestError}</p></div>}
-              {step >= 2 && step <= 4 && <ChargeMeter step={step} />}
 
               {/* Étape 4 — Tranche d’âge facultative */}
               {step === 4 && (
                 <>
                   <div className="screen-heading">
                     <p className="section-label">Un peu de toi</p>
-                    <h1 className="screen-title">Ta tranche<br />d’âge.</h1>
-                    <p className="screen-description">Facultatif : cela nous aide à mieux connaître les visiteurs du salon. Aucune coordonnée n’est demandée avant le jeu. Si tu gagnes, tu pourras réclamer ton cadeau en enregistrant ton nom complet et ton WhatsApp.</p>
+                    <h1 className="screen-title">Ta tranche d’âge.</h1>
+                    <p className="screen-description">Facultatif, pour mieux connaître nos clients.</p>
                   </div>
                   <form
                     onSubmit={(e) => { e.preventDefault(); saveFeedback(); }}
@@ -840,8 +826,7 @@ function App() {
                 <>
                   <div className="screen-heading">
                     <p className="section-label">Ton expérience</p>
-                    <h1 className="screen-title">Alors,<br />c’était comment ?</h1>
-                    <p className="screen-description">De 1 « à améliorer » à 5 « excellent ».<br />Ton ressenti, tout simplement.</p>
+                    <h1 className="screen-title">C’était comment ?</h1>
                   </div>
                   <form
                     onSubmit={(e) => { e.preventDefault(); if (RATING_CRITERIA.every(({ key }) => ratings[key])) goNext(); }}
@@ -872,13 +857,12 @@ function App() {
                   <div className="screen-heading">
                     <p className="section-label">Un dernier mot</p>
                     <h1 className="screen-title">On t’écoute.</h1>
-                    <p className="screen-description">Dis-nous comment tu nous as connus, et ce qu’on peut améliorer.</p>
                   </div>
                   <form onSubmit={(e) => { e.preventDefault(); if (discoverySource) goNext(); }} className="flow-form">
                     <div className="form-fields">
                     <fieldset className="discovery-fieldset">
                       <legend className="field-label">Comment as-tu connu Beaufort ?</legend>
-                      <div className="grouped-list">
+                      <div className="grouped-list chips">
                       {DISCOVERY_SOURCES.map((source, index) => (
                         <RadioButton
                           key={source}
@@ -911,10 +895,7 @@ function App() {
                   {!scratchDone && !revealStarted && (
                     <div className="screen-heading">
                       <p className="saved-label"><IoCheckmark aria-hidden="true" /> Ton avis est enregistré</p>
-                      <h1 className="screen-title">À toi<br />de découvrir.</h1>
-                      <p className="screen-description">
-                        Un geste du doigt, et la surprise se révèle.
-                      </p>
+                      <h1 className="screen-title">Gratte ta carte.</h1>
                     </div>
                   )}
                   {!scratchDone ? (
@@ -941,34 +922,56 @@ function App() {
                       </ScratchCard>
                     </div>
                   ) : (
-                    wonReward && <>
-                      <WinMessage reward={wonReward} promoCode={promoCode} />
-                      <form onSubmit={handleSubmit(savePlayerProfile)} className="flow-form result-contact-form">
-                        <div className="screen-heading">
-                          <p className="section-label">{wonReward.id !== 0 ? "Réclamer mon cadeau" : "Garder le contact (facultatif)"}</p>
-                          <p className="field-help">{wonReward.id !== 0
-                            ? "Enregistre ton nom complet et ton WhatsApp pour associer ton cadeau à ton identité et le réclamer au salon."
-                            : "Laisse ton nom complet et ton WhatsApp si tu veux que le salon puisse te recontacter. Tu peux aussi rejouer sans les renseigner."}</p>
-                        </div>
-                        <div className="form-fields">
-                          <Input label="Nom et prénom" type="text" autoComplete="name" placeholder="Ex : Yao Kouassi" {...register("fullName", { required: "Ton nom et ton prénom sont requis", validate: (value) => value.trim().split(/\s+/).length >= 2 || "Saisis ton nom et ton prénom" })} error={errors.fullName?.message} />
-                          <Input label="Numéro WhatsApp" icon={<IoLogoWhatsapp />} type="tel" autoComplete="tel" placeholder="Ex : +225 05 05 05 05 05" {...register("whatsapp", { required: "Ton numéro WhatsApp est requis", validate: (value) => /^\+?[0-9\s\-()]+$/.test(value) && value.replace(/\D/g, '').length >= 8 && value.replace(/\D/g, '').length <= 15 || "Numéro invalide" })} error={errors.whatsapp?.message} />
-                          <label className="consent-row">
-                            <input type="checkbox" checked={marketingConsent} onChange={(event) => setMarketingConsent(event.target.checked)} />
-                            <span>J’accepte de recevoir les actualités et offres du salon sur WhatsApp. Cet accord est facultatif et distinct de la réclamation du cadeau.</span>
-                          </label>
-                        </div>
-                        <div className="form-action">
-                          <Button type="submit" disabled={busy}>{busy ? "Enregistrement…" : contactSaved ? "Mettre à jour mes coordonnées" : "Enregistrer mes coordonnées"}</Button>
-                          {contactSaved && <p className="field-help" role="status">Tes coordonnées sont associées à cette participation.{marketingConsent ? " Ton accord pour recevoir des actualités est enregistré." : " Tu ne recevras pas de messages promotionnels."}</p>}
-                        </div>
-                      </form>
-                      <ShareResult reward={wonReward} promoCode={promoCode} firstName={getValues("fullName")} contactSaved={contactSaved} />
-                      <div className="form-action">
-                        <Button onClick={startNewGame} disabled={(wonReward.id !== 0 && !contactSaved) || busy}>Rejouer</Button>
-                        {wonReward.id !== 0 && !contactSaved && <p className="field-help">Enregistre tes coordonnées pour réclamer ton cadeau et rejouer.</p>}
-                      </div>
-                    </>
+                    wonReward && (
+                      resultPane === "prize" ? (
+                        <>
+                          <WinMessage reward={wonReward} promoCode={promoCode} />
+                          <div className="form-action">
+                            {wonReward.id !== 0 ? (
+                              <Button onClick={() => setResultPane("contact")}>Réclamer mon cadeau</Button>
+                            ) : (
+                              <>
+                                <Button onClick={startNewGame} disabled={busy}>Rejouer</Button>
+                                <button type="button" className="text-button" onClick={() => setResultPane("contact")}>Laisser mes coordonnées (facultatif)</button>
+                              </>
+                            )}
+                          </div>
+                        </>
+                      ) : resultPane === "contact" ? (
+                        <form onSubmit={handleSubmit(savePlayerProfile)} className="flow-form">
+                          <div className="screen-heading">
+                            <p className="section-label">{wonReward.id !== 0 ? "Réclamer mon cadeau" : "Garder le contact (facultatif)"}</p>
+                            <h1 className="screen-title">Tes coordonnées.</h1>
+                            <p className="screen-description">{wonReward.id !== 0 ? "Pour associer ton cadeau à ton identité et le réclamer au salon." : "Si tu veux que le salon puisse te recontacter."}</p>
+                          </div>
+                          <div className="form-fields">
+                            <Input label="Nom et prénom" type="text" autoComplete="name" placeholder="Ex : Yao Kouassi" {...register("fullName", { required: "Ton nom et ton prénom sont requis", validate: (value) => value.trim().split(/\s+/).length >= 2 || "Saisis ton nom et ton prénom" })} error={errors.fullName?.message} />
+                            <Input label="Numéro WhatsApp" icon={<IoLogoWhatsapp />} type="tel" autoComplete="tel" placeholder="Ex : +225 05 05 05 05 05" {...register("whatsapp", { required: "Ton numéro WhatsApp est requis", validate: (value) => /^\+?[0-9\s\-()]+$/.test(value) && value.replace(/\D/g, '').length >= 8 && value.replace(/\D/g, '').length <= 15 || "Numéro invalide" })} error={errors.whatsapp?.message} />
+                            <label className="consent-row">
+                              <input type="checkbox" checked={marketingConsent} onChange={(event) => setMarketingConsent(event.target.checked)} />
+                              <span>J’accepte de recevoir les actualités et offres du salon sur WhatsApp (facultatif).</span>
+                            </label>
+                          </div>
+                          <div className="form-action">
+                            <Button type="submit" disabled={busy}>{busy ? "Enregistrement…" : contactSaved ? "Mettre à jour mes coordonnées" : "Enregistrer mes coordonnées"}</Button>
+                            <button type="button" className="text-button" disabled={busy} onClick={() => setResultPane(contactSaved ? "share" : "prize")}>Retour</button>
+                          </div>
+                        </form>
+                      ) : (
+                        <>
+                          <div className="screen-heading">
+                            <p className="section-label">{wonReward.id !== 0 ? "Cadeau associé" : "Merci !"}</p>
+                            <h1 className="screen-title">C’est noté{getValues("fullName") ? `, ${getValues("fullName").trim().split(/\s+/)[0]}` : ""}.</h1>
+                            <p className="screen-description">{marketingConsent ? "Ton accord pour recevoir des actualités est enregistré." : "Tu ne recevras pas de messages promotionnels."}</p>
+                          </div>
+                          <ShareResult reward={wonReward} promoCode={promoCode} firstName={getValues("fullName")} contactSaved={contactSaved} />
+                          <div className="form-action">
+                            <Button onClick={startNewGame} disabled={busy}>Rejouer</Button>
+                            <button type="button" className="text-button" onClick={() => setResultPane("contact")}>Modifier mes coordonnées</button>
+                          </div>
+                        </>
+                      )
+                    )
                   )}
                 </>
               )}

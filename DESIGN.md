@@ -14,6 +14,8 @@ Direction demandée : une application web inspirée des interfaces Apple/iOS, av
 
 ## Composition et états
 
+Règle : aucun écran ne défile. Chaque étape tient dans la hauteur du téléphone (testé en 390×844 et 375×667). Les tailles utilisent des clamp() sur dvh, les choix de source sont des pastilles, les lots de l’accueil sont groupés en 3 raretés, et le résultat est découpé en 3 écrans : prix, coordonnées, partage.
+
 Application mobile sans fausse barre de statut ni faux cadre iPhone. Sur grand écran, une seule fenêtre de 460px au centre d’un fond neutre ; sur petit écran, pleine largeur et safe areas. Accueil : photographie du salon plein écran, logo, grand titre, lots à gagner par rareté et bouton « Jouer maintenant ». Écrans suivants : retour, progression, titre, contenu groupé et action en bas du formulaire. Jauge « carte chargée » pendant le questionnaire, carte à gratter or avec grille de 9 symboles (3 ciseaux identiques = gagné), carte de prix avec badge de rareté et code à copier.
 
 Conserver toute la logique de participation, les erreurs, la reprise, les codes et les probabilités. Le grattage est aussi accessible par un bouton. Champs correctement associés à leur libellé, focus clavier visible, états sélectionnés annoncés et erreurs accessibles.

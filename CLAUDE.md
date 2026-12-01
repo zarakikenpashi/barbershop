@@ -27,6 +27,10 @@ No test suite is configured.
 
 A "charge" meter and step names in the header show progress toward the scratch card.
 
+### Demo mode
+
+Open the app with `?demo=1` (alternates win/lose), `?demo=win` or `?demo=lose`. `demoRequest` in `App.jsx` replaces the API: no network call, nothing stored, a "Mode démo" badge is shown. Use it to test the game on a Vercel preview, which has no `WEBHOOK_URL`.
+
 ### Data persistence
 
 Customer data is POSTed to a Google Apps Script webhook. The call uses `mode: 'no-cors'`, so there is no response body — failures are silently swallowed. Payload: `{ name, whatsapp, generation, rating, feedback, reward, timestamp }`.

@@ -37,7 +37,8 @@ h1, h2, p { margin: 0; }
 fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
 
 .app-stage { min-height: 100svh; display: grid; place-items: center; padding: 36px 20px; }
-.app-shell { width: 100%; max-width: 460px; height: min(860px, calc(100dvh - 72px)); min-height: 620px; background: var(--background); border-radius: 30px; overflow: hidden; box-shadow: 0 24px 80px -24px #000; }
+.demo-badge { position: absolute; left: 0; right: 0; bottom: 3px; z-index: 5; margin: 0; text-align: center; font-size: 10px; letter-spacing: .04em; color: var(--tertiary); pointer-events: none; }
+.app-shell { position: relative; width: 100%; max-width: 460px; height: min(860px, calc(100dvh - 72px)); min-height: 620px; background: var(--background); border-radius: 30px; overflow: hidden; box-shadow: 0 24px 80px -24px #000; }
 .welcome-screen, .flow-screen { height: 100%; display: flex; flex-direction: column; }
 
 /* Accueil : photo plein écran, logo, grand titre */

@@ -11,11 +11,32 @@ import { IoChevronBack, IoCheckmark, IoChevronForward, IoGiftOutline, IoCutOutli
 
 const PARTICIPATION_KEY = "beaufort-opening-participation-v2";
 
+const DEMO_MODE = (() => {
+  try { return new URLSearchParams(window.location.search).get("demo"); } catch { return null; }
+})();
+let demoPlays = 0;
+
 function loadParticipationId() {
+  if (DEMO_MODE) return "";
   try { return localStorage.getItem(PARTICIPATION_KEY) || ""; } catch { return ""; }
 }
 
+// Simule l’API pour tester le jeu sans rien enregistrer.
+async function demoRequest(payload) {
+  await new Promise((resolve) => setTimeout(resolve, 450));
+  if (payload.action === "save") return { ok: true, saved: true, revealed: false };
+  if (payload.action === "profile") return { ok: true, saved: true, revealed: true, marketingConsent: Boolean(payload.marketingConsent) };
+  if (payload.action === "reveal") {
+    const isWin = DEMO_MODE === "win" || (DEMO_MODE !== "lose" && demoPlays++ % 2 === 0);
+    const prizes = REWARDS.filter((reward) => reward.id !== 0);
+    const reward = isWin ? prizes[Math.floor(Math.random() * prizes.length)] : REWARDS.find((item) => item.id === 0);
+    return { ok: true, saved: true, revealed: true, rewardId: reward.id, codePromo: isWin ? "DEMO-" + Math.random().toString(36).slice(2, 6).toUpperCase() : "" };
+  }
+  return { ok: true, saved: false };
+}
+
 async function participationRequest(payload) {
+  if (DEMO_MODE) return demoRequest(payload);
   const response = await fetch('/api/participation', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -575,7 +596,7 @@ function App() {
   const startNewGame = () => {
     if (savingRef.current || busy) return;
     const id = crypto.randomUUID();
-    try { localStorage.setItem(PARTICIPATION_KEY, id); } catch { /* La nouvelle partie reste disponible en mémoire. */ }
+    try { if (!DEMO_MODE) localStorage.setItem(PARTICIPATION_KEY, id); } catch { /* La nouvelle partie reste disponible en mémoire. */ }
     setParticipationId(id);
     reset();
     setSelectedGeneration("");
@@ -593,6 +614,13 @@ function App() {
     revealRef.current = null;
     setRequestError("");
     setStep(1);
+  };
+
+  const restartFresh = () => {
+    try { localStorage.removeItem(PARTICIPATION_KEY); } catch { /* Rien à effacer. */ }
+    setParticipationId("");
+    setRequestError("");
+    setCheckingParticipation(false);
   };
 
   const goNext = () => setStep((s) => s + 1);
@@ -674,7 +702,7 @@ function App() {
     setRequestError("");
     const id = participationId || crypto.randomUUID();
     setParticipationId(id);
-    try { localStorage.setItem(PARTICIPATION_KEY, id); } catch { /* Sheets conserve chaque partie par identifiant. */ }
+    try { if (!DEMO_MODE) localStorage.setItem(PARTICIPATION_KEY, id); } catch { /* Sheets conserve chaque partie par identifiant. */ }
 
     const payload = {
       action: 'save',
@@ -752,7 +780,12 @@ function App() {
           <div className="connection-state" role="status">
             <div className="loading-placeholder" aria-hidden="true"><span /><span /><span /></div>
             <p>{requestError || "On retrouve ta participation…"}</p>
-            {requestError && <Button onClick={() => window.location.reload()}>Réessayer</Button>}
+            {requestError && (
+              <>
+                <Button onClick={() => window.location.reload()}>Réessayer</Button>
+                <Button variant="secondary" onClick={restartFresh}>Recommencer</Button>
+              </>
+            )}
           </div>
         ) : step === 1 && (
           <div className="welcome-screen">
@@ -980,6 +1013,7 @@ function App() {
           </div>
         )}
 
+        {DEMO_MODE && <p className="demo-badge">Mode démo · rien n’est enregistré</p>}
       </main>
     </div>
   );

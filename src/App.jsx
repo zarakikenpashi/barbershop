@@ -1,22 +1,42 @@
 /*
-THESIS: Un avis client dans une interface d’application Apple, sobre et familière.
-OWN-WORLD: Fond iOS gris clair, surfaces blanches, listes groupées, police système et accent or Beaufort.
-STORY: Donner son avis, confirmer son enregistrement, puis découvrir un résultat conservé.
-FIRST VIEWPORT: Marque en haut, photo du salon, grand titre et bouton Donner mon avis en bas.
-FORM: Direction Apple explicitement choisie par le client ; application web mobile, sans faux cadre iPhone.
+THESIS: Un avis client qui se mérite : questionnaire court, carte à gratter, lot à réclamer.
+OWN-WORLD: Noir profond du logo Beaufort, or métallique (#f6d878 → #e0b030 → #b8861b), blanc pour le texte, police système.
+STORY: Donner son avis, charger sa carte, gratter 3 symboles, réclamer son lot avec un code.
+FIRST VIEWPORT: Photo du salon plein écran, logo, grand titre, lots à gagner et bouton « Jouer maintenant ».
 */
 import { useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { IoLogoWhatsapp } from "react-icons/io";
-import { IoChevronBack, IoCheckmark, IoChevronForward, IoGiftOutline, IoCutOutline, IoHeartOutline, IoCopyOutline, IoAlertCircleOutline } from "react-icons/io5";
+import { IoChevronBack, IoCheckmark, IoChevronForward, IoGiftOutline, IoCutOutline, IoHeartOutline, IoCopyOutline, IoAlertCircleOutline, IoStarOutline, IoDiamondOutline, IoFlameOutline, IoFlashOutline } from "react-icons/io5";
 
 const PARTICIPATION_KEY = "beaufort-opening-participation-v2";
 
+const DEMO_MODE = (() => {
+  try { return new URLSearchParams(window.location.search).get("demo"); } catch { return null; }
+})();
+let demoPlays = 0;
+
 function loadParticipationId() {
+  if (DEMO_MODE) return "";
   try { return localStorage.getItem(PARTICIPATION_KEY) || ""; } catch { return ""; }
 }
 
+// Simule l’API pour tester le jeu sans rien enregistrer.
+async function demoRequest(payload) {
+  await new Promise((resolve) => setTimeout(resolve, 450));
+  if (payload.action === "save") return { ok: true, saved: true, revealed: false };
+  if (payload.action === "profile") return { ok: true, saved: true, revealed: true, marketingConsent: Boolean(payload.marketingConsent) };
+  if (payload.action === "reveal") {
+    const isWin = DEMO_MODE === "win" || (DEMO_MODE !== "lose" && demoPlays++ % 2 === 0);
+    const prizes = REWARDS.filter((reward) => reward.id !== 0);
+    const reward = isWin ? prizes[Math.floor(Math.random() * prizes.length)] : REWARDS.find((item) => item.id === 0);
+    return { ok: true, saved: true, revealed: true, rewardId: reward.id, codePromo: isWin ? "DEMO-" + Math.random().toString(36).slice(2, 6).toUpperCase() : "" };
+  }
+  return { ok: true, saved: false };
+}
+
 async function participationRequest(payload) {
+  if (DEMO_MODE) return demoRequest(payload);
   const response = await fetch('/api/participation', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -41,43 +61,66 @@ const EMOJIS = [
 const REWARDS = [
   {
     id: 1,
+    tier: "or",
     title: "Coupe gratuite",
     description: "La classe ne s'achète pas… mais aujourd'hui elle est gratuite !",
-    emoji: "✂️",
   },
   {
     id: 2,
+    tier: "argent",
     title: "30% de réduction",
     description: "Boum ! -30% sur ta prochaine coupe !",
-    emoji: "🎉",
   },
   {
     id: 3,
+    tier: "or",
     title: "Pigmentation offerte",
     description: "Glow-up activé ! Ta pigmentation est cadeau",
-    emoji: "🎨",
   },
   {
     id: 4,
+    tier: "bronze",
     title: "20% de réduction",
     description: "Un boost pour ton style, un cadeau pour ton portefeuille",
-    emoji: "💰",
   },
   {
     id: 5,
+    tier: "bronze",
     title: "10% de réduction",
     description: "Un petit geste qui fait toujours plaisir",
-    emoji: "🎁",
   },
   {
     id: 0,
-    title: "Merci pour ta visite !",
-    description: "Pas de lot cette fois, mais ton avis nous aide à améliorer ton prochain passage. Bienvenue chez Beaufort !",
-    emoji: "💛",
+    title: "Pas de chance cette fois.",
+    description: "Ton avis nous aide déjà beaucoup. Retente ta chance à ta prochaine visite.",
   },
 ];
 
-const TOTAL_STEPS = 4;
+const PRIZE_TIERS = ["or", "argent", "bronze"];
+const GOLD_STOPS = ["#f6d878", "#e0b030", "#b8861b"];
+const STEP_NAMES = ["Notes", "Source", "Âge", "Grattage"];
+const WIN_SYMBOL = IoCutOutline;
+const OTHER_SYMBOLS = [IoStarOutline, IoDiamondOutline, IoFlameOutline, IoHeartOutline, IoFlashOutline];
+
+const shuffle = (items) => {
+  for (let i = items.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [items[i], items[j]] = [items[j], items[i]];
+  }
+  return items;
+};
+
+// 9 cases : 3 ciseaux si gagné, sinon aucun symbole trois fois.
+function buildSymbolGrid(isWin) {
+  const pool = shuffle(isWin ? [...OTHER_SYMBOLS, ...OTHER_SYMBOLS] : [...OTHER_SYMBOLS, ...OTHER_SYMBOLS, WIN_SYMBOL, WIN_SYMBOL]);
+  const cells = isWin ? [...pool.slice(0, 6), WIN_SYMBOL, WIN_SYMBOL, WIN_SYMBOL] : pool.slice(0, 9);
+  return shuffle(cells).map((Glyph) => ({ Glyph, hit: isWin && Glyph === WIN_SYMBOL }));
+}
+
+const TOTAL_STEPS = STEP_NAMES.length;
+const stepProgress = (step) => Math.min(((step - 2) / (TOTAL_STEPS - 1)) * 100, 100);
+const PRIZES_BY_TIER = REWARDS.filter((reward) => reward.id !== 0).sort((a, b) => PRIZE_TIERS.indexOf(a.tier) - PRIZE_TIERS.indexOf(b.tier));
+
 
 const RATING_CRITERIA = [
   { key: "coupe", label: "Ta coupe", description: "Le résultat te plaît ?" },
@@ -115,13 +158,11 @@ const ShareResult = ({ reward, promoCode, firstName, contactSaved }) => {
           <IoLogoWhatsapp aria-hidden="true" /> Écrire au salon sur WhatsApp
         </a>
       )}
-      <p className="field-help">Le résultat reste disponible ici. À toi de choisir si tu veux le partager.</p>
-      {reward.id !== 0 && !contactSaved && <p className="field-help">Enregistre d’abord tes coordonnées ci-dessus pour écrire au salon avec ton code.</p>}
       <a className="app-button button-secondary" href={'https://wa.me/?text=' + encodeURIComponent(text + '\n' + url)} target="_blank" rel="noopener noreferrer">
         <IoLogoWhatsapp aria-hidden="true" /> Inviter un proche sur WhatsApp
       </a>
       <button type="button" className="text-button" onClick={shareElsewhere}>Partager ailleurs</button>
-      <p className="field-help" role="status" aria-live="polite">{shareNotice}</p>
+      {shareNotice && <p className="field-help" role="status" aria-live="polite">{shareNotice}</p>}
     </div>
   );
 };
@@ -129,7 +170,7 @@ const ShareResult = ({ reward, promoCode, firstName, contactSaved }) => {
 // --- Composants UI ---
 
 const ProgressBar = ({ step }) => {
-  const pct = Math.min(((step - 2) / (TOTAL_STEPS - 1)) * 100, 100);
+  const pct = stepProgress(step);
   return (
     <div className="progress-track" role="progressbar" aria-label="Progression du questionnaire" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
       <div
@@ -153,15 +194,20 @@ const StepHeader = ({ step, onBack }) => (
         <IoChevronBack aria-hidden="true" />
         <span>Retour</span>
       </button>
-      <span className="navigation-title">Beaufort</span>
-      <span className="step-counter">{step - 1} sur {TOTAL_STEPS}</span>
+      <span className="navigation-logo"><img src="/logo-wide.png" alt="Le Beaufort Barbershop" /></span>
+      <span className="step-counter" role="img" aria-label={`Étape ${step - 1} sur ${TOTAL_STEPS}, carte chargée à ${Math.round(stepProgress(step))} %`}>
+        <span className="charge-ring" style={{ "--p": `${stepProgress(step)}%` }}><span><IoGiftOutline /></span></span>
+      </span>
     </div>
     <ProgressBar step={step} />
+    <div className="step-names" aria-hidden="true">
+      {STEP_NAMES.map((name, index) => <span key={name} className={index <= step - 2 ? "is-done" : ""}>{name}</span>)}
+    </div>
   </header>
 );
 
 const Confetti = () => {
-  const colors = ["#efc44a", "#d7b452", "#d1d1d6", "#ffffff"];
+  const colors = [...GOLD_STOPS, "#ffffff"];
   const [pieces] = useState(() => Array.from({ length: 36 }, (_, i) => ({
     id: i,
     x: Math.random() * 100,
@@ -265,9 +311,6 @@ const EmojiRating = ({ value, onChange, error }) => (
         </button>
       ))}
     </div>
-    <p className={`rating-caption ${value ? "has-rating" : ""}`} aria-live="polite">
-      {value ? `${value} / 5 — ${value <= 2 ? "À améliorer" : value === 3 ? "Satisfaisant" : value === 4 ? "Très bien" : "Excellent"}` : "Choisis une note"}
-    </p>
     {error && (
       <span className="field-error">{error}</span>
     )}
@@ -302,7 +345,7 @@ const PromoCodeCard = ({ code }) => {
           {copied ? "Copié" : "Copier"}
         </span>
       </button>
-      <p className="footnote">À présenter au salon lors de ta prochaine visite. Utilisable une seule fois.</p>
+      <p className="footnote">À présenter au salon. Utilisable une seule fois.</p>
     </div>
   );
 };
@@ -313,24 +356,51 @@ const WinMessage = ({ reward, promoCode }) => {
     <>
       {isWin && <Confetti />}
       <div className="result-screen">
-        <div className="result-symbol" aria-hidden="true">{isWin ? <IoGiftOutline /> : <IoHeartOutline />}</div>
-        <div className="result-heading">
-          <p className="section-label">{isWin ? "Un cadeau pour toi" : "Ton avis fait la différence"}</p>
-          <h1 className="screen-title">{isWin ? "C’est ton jour." : "Merci à toi."}</h1>
-          <h2 className="reward-title">{reward.title}</h2>
-          <p className="screen-description">{reward.description}</p>
-        </div>
         {isWin ? (
-          <PromoCodeCard code={promoCode} />
+          <>
+            <p className="section-label">3 symboles trouvés</p>
+            <h1 className="screen-title">Tu as gagné !</h1>
+            <div className="prize-card">
+              <div className="prize-card-inner">
+                <span className={`tier tier-${reward.tier}`}>PRIX {reward.tier.toUpperCase()}</span>
+                <div className="prize-icon" aria-hidden="true"><IoGiftOutline /></div>
+                <h2 className="reward-title">{reward.title}</h2>
+                <p className="screen-description">{reward.description}</p>
+              </div>
+            </div>
+            <PromoCodeCard code={promoCode} />
+          </>
         ) : (
-          <p className="footnote">On sera heureux de te retrouver pour ta prochaine coupe.</p>
+          <div className="result-heading">
+            <div className="result-symbol" aria-hidden="true"><IoHeartOutline /></div>
+            <p className="section-label">Pas de lot cette fois</p>
+            <h1 className="screen-title">{reward.title}</h1>
+            <p className="screen-description">{reward.description}</p>
+          </div>
         )}
       </div>
     </>
   );
 };
 
-function eraseScratch(canvas, brushSize, clientX, clientY) {
+const SymbolCell = ({ cell }) => {
+  const Icon = cell.Glyph;
+  return <div className={`symbol-cell ${cell.hit ? "is-hit" : ""}`}><Icon /></div>;
+};
+
+// isWin indéfini : la révélation est en cours, les cases attendent le résultat.
+const SymbolGrid = ({ isWin }) => {
+  const [cells] = useState(() => (isWin === undefined ? null : buildSymbolGrid(isWin)));
+  return (
+    <div className="symbol-grid" aria-hidden="true">
+      {cells
+        ? cells.map((cell, index) => <SymbolCell key={index} cell={cell} />)
+        : Array.from({ length: 9 }, (_, index) => <div key={index} className="symbol-cell is-pending" />)}
+    </div>
+  );
+};
+
+function eraseScratch(canvas, brushSize, clientX, clientY, last) {
   if (!canvas) return;
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
   const rect = canvas.getBoundingClientRect();
@@ -340,18 +410,30 @@ function eraseScratch(canvas, brushSize, clientX, clientY) {
   ctx.beginPath();
   ctx.arc(x, y, brushSize, 0, Math.PI * 2);
   ctx.fill();
+  if (last) {
+    ctx.lineWidth = brushSize * 2;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(last.x, last.y);
+    ctx.lineTo(x, y);
+    ctx.stroke();
+  }
+  return { x, y };
 }
 
-const ScratchCard = ({ width = 300, height = 300, finishPercent = 40, onComplete, brushSize = 32, children }) => {
+const ScratchCard = ({ width = 300, height = 300, finishPercent = 40, onComplete, onStart, brushSize = 38, children }) => {
   const [isComplete, setIsComplete] = useState(false);
   const [hasStarted, setHasStarted] = useState(false);
   const canvasRef = useRef(null);
   const isCompleteRef = useRef(false);
   const isScratching = useRef(false);
+  const lastPoint = useRef(null);
   const onCompleteRef = useRef(onComplete);
+  const onStartRef = useRef(onStart);
   useEffect(() => {
     onCompleteRef.current = onComplete;
-  }, [onComplete]);
+    onStartRef.current = onStart;
+  }, [onComplete, onStart]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -363,30 +445,51 @@ const ScratchCard = ({ width = 300, height = 300, finishPercent = 40, onComplete
     ctx.scale(dpr, dpr);
 
     const gradient = ctx.createLinearGradient(0, 0, width, height);
-    gradient.addColorStop(0, "#e8e9ed");
-    gradient.addColorStop(0.45, "#f5f5f7");
-    gradient.addColorStop(1, "#d5d7dc");
+    GOLD_STOPS.forEach((color, index) => gradient.addColorStop(index / (GOLD_STOPS.length - 1), color));
     ctx.fillStyle = gradient;
     ctx.fillRect(0, 0, width, height);
 
-    ctx.fillStyle = "#48484c";
-    ctx.font = "500 17px -apple-system, system-ui, sans-serif";
+    const sparkle = (cx, cy, r) => {
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - r);
+      ctx.quadraticCurveTo(cx, cy, cx + r, cy);
+      ctx.quadraticCurveTo(cx, cy, cx, cy + r);
+      ctx.quadraticCurveTo(cx, cy, cx - r, cy);
+      ctx.quadraticCurveTo(cx, cy, cx, cy - r);
+      ctx.fill();
+    };
+    ctx.fillStyle = "rgba(255,255,255,.75)";
+    [[0.14, 0.16, 9], [0.82, 0.12, 12], [0.9, 0.46, 7], [0.1, 0.62, 8], [0.76, 0.84, 10], [0.28, 0.88, 7], [0.5, 0.1, 6]].forEach(([fx, fy, r]) => sparkle(width * fx, height * fy, r));
+
+    ctx.fillStyle = "#0a0a0a";
+    ctx.font = "800 20px -apple-system, system-ui, sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText("Glisse pour découvrir", width / 2, height / 2 - 8);
-    ctx.font = "13px -apple-system, system-ui, sans-serif";
-    ctx.fillStyle = "#68686d";
-    ctx.fillText("Un cadeau se cache peut-être ici", width / 2, height / 2 + 20);
+    ctx.fillText("Gratte pour découvrir", width / 2, height / 2 - 10);
+    ctx.font = "500 14px -apple-system, system-ui, sans-serif";
+    ctx.fillStyle = "rgba(10,10,10,.68)";
+    ctx.fillText("Un cadeau se cache peut-être ici", width / 2, height / 2 + 18);
 
     ctx.globalCompositeOperation = "destination-out";
+    ctx.strokeStyle = "#000";
   }, [width, height]);
 
   const handleDown = (e) => {
     if (isCompleteRef.current) return;
     isScratching.current = true;
-    if (!hasStarted) setHasStarted(true);
+    if (!hasStarted) {
+      setHasStarted(true);
+      onStartRef.current?.();
+    }
     const touch = e.touches?.[0];
-    eraseScratch(canvasRef.current, brushSize, touch ? touch.clientX : e.clientX, touch ? touch.clientY : e.clientY);
+    lastPoint.current = eraseScratch(canvasRef.current, brushSize, touch ? touch.clientX : e.clientX, touch ? touch.clientY : e.clientY, null);
+  };
+
+  const finish = () => {
+    if (isCompleteRef.current) return;
+    isCompleteRef.current = true;
+    setIsComplete(true);
+    onCompleteRef.current?.();
   };
 
   useEffect(() => {
@@ -402,21 +505,18 @@ const ScratchCard = ({ width = 300, height = 300, finishPercent = 40, onComplete
       for (let i = 3; i < data.length; i += stride) {
         if (data[i] < 128) transparent++;
       }
-      if ((transparent / (data.length / stride)) * 100 >= finishPercent) {
-        isCompleteRef.current = true;
-        setIsComplete(true);
-        onCompleteRef.current?.();
-      }
+      if ((transparent / (data.length / stride)) * 100 >= finishPercent) finish();
     };
     const handleMove = (e) => {
       if (!isScratching.current || isCompleteRef.current) return;
       e.preventDefault();
       const touch = e.touches?.[0];
-      eraseScratch(canvasRef.current, brushSize, touch ? touch.clientX : e.clientX, touch ? touch.clientY : e.clientY);
+      lastPoint.current = eraseScratch(canvasRef.current, brushSize, touch ? touch.clientX : e.clientX, touch ? touch.clientY : e.clientY, lastPoint.current);
     };
     const handleUp = () => {
       if (isScratching.current) {
         isScratching.current = false;
+        lastPoint.current = null;
         clearTimeout(timer);
         timer = setTimeout(checkPercentage, 80);
       }
@@ -436,16 +536,11 @@ const ScratchCard = ({ width = 300, height = 300, finishPercent = 40, onComplete
 
   return (
     <div className="scratch-control">
-      <p
-        className={`scratch-hint ${hasStarted || isComplete ? "is-hidden" : ""}`}
-      >
-        Gratte avec ton doigt ou ta souris
-      </p>
       <div
         className="scratch-surface"
         style={{
-          width: `min(85vw, ${width}px)`,
-          height: `min(85vw, ${height}px)`,
+          width: `min(85vw, ${width}px, 38dvh)`,
+          height: `min(85vw, ${height}px, 38dvh)`,
           userSelect: "none",
           WebkitUserSelect: "none",
           touchAction: "none",
@@ -471,7 +566,8 @@ const ScratchCard = ({ width = 300, height = 300, finishPercent = 40, onComplete
           }}
         />
       </div>
-      <button type="button" className="text-button" onClick={() => onCompleteRef.current?.()}>Révéler sans gratter</button>
+      <p className="scratch-hint" aria-live="polite">{isComplete ? "" : hasStarted ? "Trouve 3 symboles identiques." : "Gratte avec ton doigt ou ta souris."}</p>
+      {!isComplete && <button type="button" className="text-button" onClick={finish}>Révéler sans gratter</button>}
     </div>
   );
 };
@@ -494,12 +590,13 @@ function App() {
 
   const { register, handleSubmit, formState: { errors }, getValues, reset, setValue } = useForm();
   const [contactSaved, setContactSaved] = useState(false);
+  const [resultPane, setResultPane] = useState("prize");
   const [marketingConsent, setMarketingConsent] = useState(false);
 
   const startNewGame = () => {
     if (savingRef.current || busy) return;
     const id = crypto.randomUUID();
-    try { localStorage.setItem(PARTICIPATION_KEY, id); } catch { /* La nouvelle partie reste disponible en mémoire. */ }
+    try { if (!DEMO_MODE) localStorage.setItem(PARTICIPATION_KEY, id); } catch { /* La nouvelle partie reste disponible en mémoire. */ }
     setParticipationId(id);
     reset();
     setSelectedGeneration("");
@@ -508,13 +605,22 @@ function App() {
     setWonReward(null);
     setPromoCode("");
     setContactSaved(false);
+    setResultPane("prize");
     setMarketingConsent(false);
     setValue('fullName', '');
     setValue('whatsapp', '');
     setScratchDone(false);
     setRevealStarted(false);
+    revealRef.current = null;
     setRequestError("");
     setStep(1);
+  };
+
+  const restartFresh = () => {
+    try { localStorage.removeItem(PARTICIPATION_KEY); } catch { /* Rien à effacer. */ }
+    setParticipationId("");
+    setRequestError("");
+    setCheckingParticipation(false);
   };
 
   const goNext = () => setStep((s) => s + 1);
@@ -542,6 +648,7 @@ function App() {
           setValue('fullName', result.nomPrenom || '');
           setValue('whatsapp', result.contact || '');
           setContactSaved(Boolean(result.nomPrenom && result.contact));
+          if (result.nomPrenom && result.contact) setResultPane("share");
           setMarketingConsent(Boolean(result.marketingConsent));
         }
       }
@@ -552,6 +659,25 @@ function App() {
     return () => { cancelled = true; };
   }, [setValue]);
 
+  const revealRef = useRef(null);
+
+  const startReveal = () => {
+    if (!revealRef.current) {
+      revealRef.current = participationRequest({ action: 'reveal', participationId }).then((result) => {
+        const reward = REWARDS.find((item) => item.id === result.rewardId);
+        if (!reward) throw new Error("Résultat indisponible. Réessaie.");
+        setWonReward(reward);
+        setPromoCode(result.codePromo || "");
+      });
+      revealRef.current.catch(() => { revealRef.current = null; });
+    }
+    return revealRef.current;
+  };
+
+  const handleScratchStart = () => {
+    startReveal().catch(() => { /* l’erreur est affichée quand la carte est terminée */ });
+  };
+
   const handleScratchComplete = async () => {
     if (savingRef.current) return;
     savingRef.current = true;
@@ -559,11 +685,7 @@ function App() {
     setBusy(true);
     setRequestError("");
     try {
-      const result = await participationRequest({ action: 'reveal', participationId });
-      const reward = REWARDS.find((item) => item.id === result.rewardId);
-      if (!reward) throw new Error("Résultat indisponible. Réessaie.");
-      setWonReward(reward);
-      setPromoCode(result.codePromo || "");
+      await startReveal();
       setScratchDone(true);
     } catch (error) {
       setRequestError(error.message);
@@ -580,7 +702,7 @@ function App() {
     setRequestError("");
     const id = participationId || crypto.randomUUID();
     setParticipationId(id);
-    try { localStorage.setItem(PARTICIPATION_KEY, id); } catch { /* Sheets conserve chaque partie par identifiant. */ }
+    try { if (!DEMO_MODE) localStorage.setItem(PARTICIPATION_KEY, id); } catch { /* Sheets conserve chaque partie par identifiant. */ }
 
     const payload = {
       action: 'save',
@@ -630,6 +752,7 @@ function App() {
       });
       if (!result.saved || !result.revealed) throw new Error("Tes coordonnées n’ont pas pu être associées à ton résultat.");
       setContactSaved(true);
+      setResultPane("share");
       setMarketingConsent(Boolean(result.marketingConsent));
     } catch (error) {
       setRequestError(error.message);
@@ -657,32 +780,35 @@ function App() {
           <div className="connection-state" role="status">
             <div className="loading-placeholder" aria-hidden="true"><span /><span /><span /></div>
             <p>{requestError || "On retrouve ta participation…"}</p>
-            {requestError && <Button onClick={() => window.location.reload()}>Réessayer</Button>}
+            {requestError && (
+              <>
+                <Button onClick={() => window.location.reload()}>Réessayer</Button>
+                <Button variant="secondary" onClick={restartFresh}>Recommencer</Button>
+              </>
+            )}
           </div>
         ) : step === 1 && (
           <div className="welcome-screen">
-            <header className="welcome-nav">
-              <span className="brand-mark" aria-hidden="true"><IoCutOutline /></span>
-              <span>Le Beaufort <span className="brand-subtitle">Barbershop</span></span>
-            </header>
-            <div className="welcome-content">
-              <div className="welcome-photo">
-                <img className="salon-photo" src="/banner.jpg" alt="Une coupe au barbershop" />
-                <img className="photo-logo" src="/logo.png" alt="Le Beaufort Barbershop" />
-              </div>
+            <div className="welcome-photo"><img className="salon-photo" src="/banner.jpg" alt="Une coupe au barbershop" fetchPriority="high" /></div>
+            <div className="welcome-shade" aria-hidden="true" />
+            <header className="welcome-logo"><img src="/logo-wide.png" alt="Le Beaufort Barbershop" /></header>
+            <div className="welcome-body">
               <div className="welcome-heading">
-                <p className="section-label">Bienvenue chez toi</p>
-                <h1>Une belle coupe.<br />Ton avis compte.</h1>
-                <p className="screen-description">Raconte-nous ta visite. Aide-nous à faire encore mieux, puis tente de gagner un cadeau.</p>
+                <h1>Prêt à tenter<br />ta chance ?</h1>
+                <p className="screen-description">Donne ton avis en une minute, puis gratte ta carte pour tenter de gagner un lot.</p>
               </div>
-              <div className="welcome-gift">
-                <IoGiftOutline aria-hidden="true" />
-                <div><strong>Une petite surprise t’attend.</strong><span>Donne ton avis, puis gratte ta carte.</span></div>
-              </div>
+              <ul className="prize-strip" aria-label="Lots à gagner">
+                {PRIZE_TIERS.map((tier) => (
+                  <li key={tier} className="prize-chip">
+                    <span className={`tier tier-${tier}`}>{tier.toUpperCase()}</span>
+                    {PRIZES_BY_TIER.filter((reward) => reward.tier === tier).map((reward) => <strong key={reward.id}>{reward.title}</strong>)}
+                  </li>
+                ))}
+              </ul>
             </div>
             <div className="welcome-action">
-              <Button onClick={goNext}>Donner mon avis</Button>
-              <p className="footnote">Tu peux participer plusieurs fois.<br />Si tu gagnes, ton nom complet et ton WhatsApp seront demandés pour réclamer ton cadeau.</p>
+              <Button onClick={goNext}>Jouer maintenant</Button>
+              <p className="footnote">Tu peux participer plusieurs fois. Si tu gagnes, ton nom complet et ton WhatsApp seront demandés pour réclamer ton cadeau.</p>
             </div>
           </div>
         )}
@@ -700,8 +826,8 @@ function App() {
                 <>
                   <div className="screen-heading">
                     <p className="section-label">Un peu de toi</p>
-                    <h1 className="screen-title">Ta tranche<br />d’âge.</h1>
-                    <p className="screen-description">Facultatif : cela nous aide à mieux connaître les visiteurs du salon. Aucune coordonnée n’est demandée avant le jeu. Si tu gagnes, tu pourras réclamer ton cadeau en enregistrant ton nom complet et ton WhatsApp.</p>
+                    <h1 className="screen-title">Ta tranche d’âge.</h1>
+                    <p className="screen-description">Facultatif, pour mieux connaître nos clients.</p>
                   </div>
                   <form
                     onSubmit={(e) => { e.preventDefault(); saveFeedback(); }}
@@ -733,8 +859,7 @@ function App() {
                 <>
                   <div className="screen-heading">
                     <p className="section-label">Ton expérience</p>
-                    <h1 className="screen-title">Alors,<br />c’était comment ?</h1>
-                    <p className="screen-description">De 1 « à améliorer » à 5 « excellent ».<br />Ton ressenti, tout simplement.</p>
+                    <h1 className="screen-title">C’était comment ?</h1>
                   </div>
                   <form
                     onSubmit={(e) => { e.preventDefault(); if (RATING_CRITERIA.every(({ key }) => ratings[key])) goNext(); }}
@@ -765,13 +890,12 @@ function App() {
                   <div className="screen-heading">
                     <p className="section-label">Un dernier mot</p>
                     <h1 className="screen-title">On t’écoute.</h1>
-                    <p className="screen-description">Dis-nous comment tu nous as connus, et ce qu’on peut améliorer.</p>
                   </div>
                   <form onSubmit={(e) => { e.preventDefault(); if (discoverySource) goNext(); }} className="flow-form">
                     <div className="form-fields">
                     <fieldset className="discovery-fieldset">
                       <legend className="field-label">Comment as-tu connu Beaufort ?</legend>
-                      <div className="grouped-list">
+                      <div className="grouped-list chips">
                       {DISCOVERY_SOURCES.map((source, index) => (
                         <RadioButton
                           key={source}
@@ -804,58 +928,83 @@ function App() {
                   {!scratchDone && !revealStarted && (
                     <div className="screen-heading">
                       <p className="saved-label"><IoCheckmark aria-hidden="true" /> Ton avis est enregistré</p>
-                      <h1 className="screen-title">À toi<br />de découvrir.</h1>
-                      <p className="screen-description">
-                        Un geste du doigt, et la surprise se révèle.
-                      </p>
+                      <h1 className="screen-title">Gratte ta carte.</h1>
                     </div>
                   )}
-                  {!scratchDone && revealStarted ? (
-                    <div className="connection-state" role="status">
-                      <p>{busy ? "On récupère ton résultat…" : "Ton résultat est conservé. Tu peux le récupérer sans refaire de tirage."}</p>
-                      {!busy && <Button onClick={handleScratchComplete}>Afficher mon résultat</Button>}
-                    </div>
-                  ) : !scratchDone ? (
+                  {!scratchDone ? (
                     <div className="scratch-section">
                       <ScratchCard
                         width={300}
                         height={300}
                         finishPercent={40}
-                        brushSize={32}
+                        onStart={handleScratchStart}
                         onComplete={handleScratchComplete}
                       >
-                        <div className="scratch-underlay"><IoGiftOutline aria-hidden="true" /><span>Ta surprise Beaufort</span></div>
+                        <div className="scratch-underlay">
+                          {revealStarted && !busy ? (
+                            <>
+                              <p className="scratch-error">{requestError || "Ton résultat est conservé."}</p>
+                              <Button onClick={handleScratchComplete}>Afficher mon résultat</Button>
+                            </>
+                          ) : wonReward ? (
+                            <SymbolGrid key="result" isWin={wonReward.id !== 0} />
+                          ) : (
+                            <SymbolGrid key="pending" />
+                          )}
+                        </div>
                       </ScratchCard>
                     </div>
                   ) : (
-                    wonReward && <>
-                      <WinMessage reward={wonReward} promoCode={promoCode} />
-                      <form onSubmit={handleSubmit(savePlayerProfile)} className="flow-form result-contact-form">
-                        <div className="screen-heading">
-                          <p className="section-label">{wonReward.id !== 0 ? "Réclamer mon cadeau" : "Garder le contact (facultatif)"}</p>
-                          <p className="field-help">{wonReward.id !== 0
-                            ? "Enregistre ton nom complet et ton WhatsApp pour associer ton cadeau à ton identité et le réclamer au salon."
-                            : "Laisse ton nom complet et ton WhatsApp si tu veux que le salon puisse te recontacter. Tu peux aussi rejouer sans les renseigner."}</p>
-                        </div>
-                        <div className="form-fields">
-                          <Input label="Nom et prénom" type="text" autoComplete="name" placeholder="Ex : Yao Kouassi" {...register("fullName", { required: "Ton nom et ton prénom sont requis", validate: (value) => value.trim().split(/\s+/).length >= 2 || "Saisis ton nom et ton prénom" })} error={errors.fullName?.message} />
-                          <Input label="Numéro WhatsApp" icon={<IoLogoWhatsapp />} type="tel" autoComplete="tel" placeholder="Ex : +225 05 05 05 05 05" {...register("whatsapp", { required: "Ton numéro WhatsApp est requis", validate: (value) => /^\+?[0-9\s\-()]+$/.test(value) && value.replace(/\D/g, '').length >= 8 && value.replace(/\D/g, '').length <= 15 || "Numéro invalide" })} error={errors.whatsapp?.message} />
-                          <label className="consent-row">
-                            <input type="checkbox" checked={marketingConsent} onChange={(event) => setMarketingConsent(event.target.checked)} />
-                            <span>J’accepte de recevoir les actualités et offres du salon sur WhatsApp. Cet accord est facultatif et distinct de la réclamation du cadeau.</span>
-                          </label>
-                        </div>
-                        <div className="form-action">
-                          <Button type="submit" disabled={busy}>{busy ? "Enregistrement…" : contactSaved ? "Mettre à jour mes coordonnées" : "Enregistrer mes coordonnées"}</Button>
-                          {contactSaved && <p className="field-help" role="status">Tes coordonnées sont associées à cette participation.{marketingConsent ? " Ton accord pour recevoir des actualités est enregistré." : " Tu ne recevras pas de messages promotionnels."}</p>}
-                        </div>
-                      </form>
-                      <ShareResult reward={wonReward} promoCode={promoCode} firstName={getValues("fullName")} contactSaved={contactSaved} />
-                      <div className="form-action">
-                        <Button onClick={startNewGame} disabled={(wonReward.id !== 0 && !contactSaved) || busy}>Rejouer</Button>
-                        {wonReward.id !== 0 && !contactSaved && <p className="field-help">Enregistre tes coordonnées pour réclamer ton cadeau et rejouer.</p>}
-                      </div>
-                    </>
+                    wonReward && (
+                      resultPane === "prize" ? (
+                        <>
+                          <WinMessage reward={wonReward} promoCode={promoCode} />
+                          <div className="form-action">
+                            {wonReward.id !== 0 ? (
+                              <Button onClick={() => setResultPane("contact")}>Réclamer mon cadeau</Button>
+                            ) : (
+                              <>
+                                <Button onClick={startNewGame} disabled={busy}>Rejouer</Button>
+                                <button type="button" className="text-button" onClick={() => setResultPane("contact")}>Laisser mes coordonnées (facultatif)</button>
+                              </>
+                            )}
+                          </div>
+                        </>
+                      ) : resultPane === "contact" ? (
+                        <form onSubmit={handleSubmit(savePlayerProfile)} className="flow-form">
+                          <div className="screen-heading">
+                            <p className="section-label">{wonReward.id !== 0 ? "Réclamer mon cadeau" : "Garder le contact (facultatif)"}</p>
+                            <h1 className="screen-title">Tes coordonnées.</h1>
+                            <p className="screen-description">{wonReward.id !== 0 ? "Pour associer ton cadeau à ton identité et le réclamer au salon." : "Si tu veux que le salon puisse te recontacter."}</p>
+                          </div>
+                          <div className="form-fields">
+                            <Input label="Nom et prénom" type="text" autoComplete="name" placeholder="Ex : Yao Kouassi" {...register("fullName", { required: "Ton nom et ton prénom sont requis", validate: (value) => value.trim().split(/\s+/).length >= 2 || "Saisis ton nom et ton prénom" })} error={errors.fullName?.message} />
+                            <Input label="Numéro WhatsApp" icon={<IoLogoWhatsapp />} type="tel" autoComplete="tel" placeholder="Ex : +225 05 05 05 05 05" {...register("whatsapp", { required: "Ton numéro WhatsApp est requis", validate: (value) => /^\+?[0-9\s\-()]+$/.test(value) && value.replace(/\D/g, '').length >= 8 && value.replace(/\D/g, '').length <= 15 || "Numéro invalide" })} error={errors.whatsapp?.message} />
+                            <label className="consent-row">
+                              <input type="checkbox" checked={marketingConsent} onChange={(event) => setMarketingConsent(event.target.checked)} />
+                              <span>J’accepte de recevoir les actualités et offres du salon sur WhatsApp (facultatif).</span>
+                            </label>
+                          </div>
+                          <div className="form-action">
+                            <Button type="submit" disabled={busy}>{busy ? "Enregistrement…" : contactSaved ? "Mettre à jour mes coordonnées" : "Enregistrer mes coordonnées"}</Button>
+                            <button type="button" className="text-button" disabled={busy} onClick={() => setResultPane(contactSaved ? "share" : "prize")}>Retour</button>
+                          </div>
+                        </form>
+                      ) : (
+                        <>
+                          <div className="screen-heading">
+                            <p className="section-label">{wonReward.id !== 0 ? "Cadeau associé" : "Merci !"}</p>
+                            <h1 className="screen-title">C’est noté{getValues("fullName") ? `, ${getValues("fullName").trim().split(/\s+/)[0]}` : ""}.</h1>
+                            <p className="screen-description">{marketingConsent ? "Ton accord pour recevoir des actualités est enregistré." : "Tu ne recevras pas de messages promotionnels."}</p>
+                          </div>
+                          <ShareResult reward={wonReward} promoCode={promoCode} firstName={getValues("fullName")} contactSaved={contactSaved} />
+                          <div className="form-action">
+                            <Button onClick={startNewGame} disabled={busy}>Rejouer</Button>
+                            <button type="button" className="text-button" onClick={() => setResultPane("contact")}>Modifier mes coordonnées</button>
+                          </div>
+                        </>
+                      )
+                    )
                   )}
                 </>
               )}
@@ -864,6 +1013,7 @@ function App() {
           </div>
         )}
 
+        {DEMO_MODE && <p className="demo-badge">Mode démo · rien n’est enregistré</p>}
       </main>
     </div>
   );

@@ -19,12 +19,13 @@ No test suite is configured.
 
 ### Step flow
 
-1. Welcome banner (CTA button)
-2. Name + WhatsApp form — validated with React Hook Form
-3. Age range selection (radio)
-4. Emoji satisfaction rating
-5. Optional text feedback
-6. Scratch-card game → prize reveal → Google Sheets submission
+1. Welcome (full-screen photo, logo, prizes by rarity, "Jouer maintenant")
+2. Emoji ratings: cut, welcome, waiting time
+3. Discovery source + optional free-text feedback
+4. Optional age range → saves the participation
+5. Scratch card (3×3 symbol grid, 3 scissors = win) → prize card with code → name + WhatsApp to claim (optional if no prize)
+
+A "charge" meter and step names in the header show progress toward the scratch card.
 
 ### Data persistence
 
@@ -32,7 +33,7 @@ Customer data is POSTed to a Google Apps Script webhook. The call uses `mode: 'n
 
 ### Scratch card (ScratchCard component)
 
-HTML5 Canvas with `destination-out` composite operation to erase the overlay. Scales for device pixel ratio. Tracks transparent pixel percentage (sampled every 50px) to fire an `onComplete` callback when ≥ 60% is revealed. Supports both mouse and touch events.
+HTML5 Canvas with `destination-out` composite operation to erase a gold overlay, drawn as continuous strokes. Scales for device pixel ratio. The reveal request (`action: 'reveal'`) is sent on the first touch; `SymbolGrid` renders the result underneath once it arrives, and `onComplete` fires when ≥ 40% is scratched. "Révéler sans gratter" is the accessible fallback.
 
 ### Reward system
 
@@ -40,7 +41,7 @@ HTML5 Canvas with `destination-out` composite operation to erase the overlay. Sc
 
 ### Styling
 
-Tailwind CSS v4 via `@tailwindcss/vite` plugin (no `tailwind.config.js` needed). Primary palette: yellow `#ffcc00` accent, near-black `#010006`. Mobile-first layout with `max-w-md` container. Confetti animation defined as a CSS keyframe in `index.css`.
+Plain CSS in `src/index.css` (Tailwind v4 is imported but the UI uses its own classes). Dark theme from the logo: black `#0b0b0b`, white text, metallic gold gradient (`--gold-gradient`). See `DESIGN.md`. Mobile-first, 460px window on desktop, reduced-motion respected.
 
 ### React Compiler
 

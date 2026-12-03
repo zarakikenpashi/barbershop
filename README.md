@@ -18,6 +18,6 @@ Le frontend utilise React, Vite et Tailwind CSS. Le dossier `api/` fournit l’A
 
 Suivre [le guide d’installation](google-apps-script/INSTALLATION.md) et installer [le script Apps Script](google-apps-script/Code.gs) avant de déployer le frontend. Le webhook est fourni par la variable serveur `WEBHOOK_URL` (ou `VITE_WEBHOOK_URL` pour compatibilité).
 
-Le tirage est effectué dans Apps Script et enregistré une seule fois par partie. Le bouton Rejouer permet plusieurs participations. Un identifiant conservé dans le navigateur permet de reprendre après rechargement. Les codes gagnants sont vérifiés et utilisés depuis le menu Le BeauFORT BarberShop dans Sheets. Aucun message WhatsApp automatique n’est envoyé.
+Le tirage est effectué dans Apps Script et enregistré une seule fois par partie. Le bouton Rejouer permet plusieurs participations. Un identifiant conservé dans le navigateur permet de reprendre après rechargement. Les codes gagnants sont vérifiés et utilisés depuis le menu Le BeauFORT BarberShop dans Sheets. Un message WhatsApp de résultat est envoyé automatiquement via la Cloud API de Meta si elle est configurée (voir le guide d’installation).
 
 Les tests simulent les services Google : enregistrement, reprise, doublons, formats de téléphone, refus d’un lot imposé par le client, utilisation unique des codes et compatibilité du proxy. Une participation de test après déploiement reste nécessaire pour vérifier les accès réels.

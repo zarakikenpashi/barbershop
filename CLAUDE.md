@@ -25,6 +25,8 @@ No test suite is configured.
 4. Optional age range → saves the participation
 5. Scratch card (3×3 symbol grid, 3 scissors = win) → name + WhatsApp required before the result is shown (neutral wording, so it does not reveal win/lose) → prize card with code → share screen
 
+A returning player always sees the welcome screen immediately. The last participation id (localStorage) is looked up in the background; "Reprendre ma partie" appears if there is something to resume (unfinished game or prize).
+
 A "charge" meter and step names in the header show progress toward the scratch card.
 
 ### Demo mode

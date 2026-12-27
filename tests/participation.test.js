@@ -287,3 +287,18 @@ test('un seul budget de temps pour le contrôle Google et la participation', asy
   assert.equal(participationFailure({name:'TimeoutError'}).code, 'GOOGLE_TIMEOUT');
   assert.match(participationFailure({name:'AbortError'}).message, /pas comptée deux fois/);
 });
+
+test('les formules du tableau de bord fonctionnent quelle que soit la langue du Sheet', () => {
+  const formulas = [];
+  const range = new Proxy({}, { get: (_, key) => (value) => {
+    if (key === 'setFormula') formulas.push(value);
+    if (key === 'setValues') formulas.push(...value.flat().filter((cell) => String(cell).startsWith('=')));
+    return range;
+  } });
+  const dashboard = { getRange: () => range, setFrozenRows() {}, autoResizeColumns() {} };
+  const context = vm.createContext({ SpreadsheetApp: { getActiveSpreadsheet: () => ({ getSheetByName: () => dashboard }) } });
+  vm.runInContext(script, context);
+  context.setupDashboard();
+  assert.equal(formulas.length, 13);
+  formulas.forEach((formula) => assert.doesNotMatch(formula, /[,;]/));
+});

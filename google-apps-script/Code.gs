@@ -22,31 +22,7 @@ function setupBeaufort() {
   sheet.getRange('C:C').setNumberFormat('@');
   sheet.getRange('Q:Q').setNumberFormat('@');
   sheet.autoResizeColumns(1, HEADERS.length);
-  const dashboard = book.getSheetByName('Tableau de bord Beaufort') || book.insertSheet('Tableau de bord Beaufort');
-  dashboard.getRange('A1:B9').setValues([
-    ['Satisfaction Le BeauFORT BarberShop', 'Valeur'], ['Nombre de réponses', ''],
-    ['Coupe — moyenne / 5', ''], ['Accueil — moyenne / 5', ''], ['Attente — moyenne / 5', ''],
-    ['Clients avec au moins une note ≤ 2', ''], ['Commentaires renseignés', ''],
-    ['Lots attribués', ''], ['Source de découverte', 'Nombre'],
-  ]);
-  dashboard.getRange('B2').setFormula("=COUNTA('Reponses Beaufort'!A2:A)");
-  ['E', 'F', 'G'].forEach(function (column, index) {
-    dashboard.getRange(index + 3, 2).setFormula("=IFERROR(AVERAGE('Reponses Beaufort'!" + column + '2:' + column + '),0)');
-  });
-  dashboard.getRange('B6').setFormula("=SUMPRODUCT(('Reponses Beaufort'!A2:A<>\"\")*((('Reponses Beaufort'!E2:E<>\"\")*('Reponses Beaufort'!E2:E<=2)+('Reponses Beaufort'!F2:F<>\"\")*('Reponses Beaufort'!F2:F<=2)+('Reponses Beaufort'!G2:G<>\"\")*('Reponses Beaufort'!G2:G<=2))>0))");
-  dashboard.getRange('B7').setFormula("=COUNTIF('Reponses Beaufort'!I2:I,\"?*\")");
-  dashboard.getRange('B8').setFormula("=COUNTIF('Reponses Beaufort'!K2:K,\"?*\")");
-  SOURCES.forEach(function (source, index) {
-    const row = index + 10;
-    dashboard.getRange(row, 1).setValue(source);
-    dashboard.getRange(row, 2).setFormula("=COUNTIF('Reponses Beaufort'!H2:H,A" + row + ')');
-  });
-  dashboard.getRange('B3:B5').setNumberFormat('0.00');
-  dashboard.getRange('A1:B1').setBackground('#ffcc00').setFontWeight('bold');
-  dashboard.getRange('A9:B9').setBackground('#ffcc00').setFontWeight('bold');
-  dashboard.getRange('A16:B16').setValues([['Codes utilisés', "=COUNT('Reponses Beaufort'!P2:P)"]]);
-  dashboard.setFrozenRows(1);
-  dashboard.autoResizeColumns(1, 2);
+  setupDashboard();
   // Les anciens enregistrements et leurs cadeaux restent conservés.
   if (sheet.getLastRow() > 1) {
     const oldRows = sheet.getRange(2, 1, sheet.getLastRow() - 1, HEADERS.length).getValues();
@@ -60,6 +36,39 @@ function setupBeaufort() {
   }
   importLegacyResponses(book, sheet);
   onOpen();
+}
+
+// Peut être exécutée seule pour réparer le tableau de bord : elle ne touche pas aux réponses.
+// Les formules évitent tout séparateur d’arguments : « , » échoue dans un Sheet en français, « ; » dans un Sheet en anglais.
+function setupDashboard() {
+  const book = SpreadsheetApp.getActiveSpreadsheet();
+  const dashboard = book.getSheetByName('Tableau de bord Beaufort') || book.insertSheet('Tableau de bord Beaufort');
+  dashboard.getRange('A1:B9').setValues([
+    ['Satisfaction Le BeauFORT BarberShop', 'Valeur'], ['Nombre de réponses', ''],
+    ['Coupe — moyenne / 5', ''], ['Accueil — moyenne / 5', ''], ['Attente — moyenne / 5', ''],
+    ['Clients avec au moins une note ≤ 2', ''], ['Commentaires renseignés', ''],
+    ['Lots attribués', ''], ['Source de découverte', 'Nombre'],
+  ]);
+  dashboard.getRange('B2').setFormula("=COUNTA('Reponses Beaufort'!A2:A)");
+  ['E', 'F', 'G'].forEach(function (column, index) {
+    const notes = "'Reponses Beaufort'!" + column + '2:' + column;
+    // Le second terme évite une division par zéro quand il n’y a aucune note.
+    dashboard.getRange(index + 3, 2).setFormula('=SUM(' + notes + ')/(COUNT(' + notes + ')+(COUNT(' + notes + ')=0))');
+  });
+  dashboard.getRange('B6').setFormula("=SUMPRODUCT(('Reponses Beaufort'!A2:A<>\"\")*((('Reponses Beaufort'!E2:E<>\"\")*('Reponses Beaufort'!E2:E<=2)+('Reponses Beaufort'!F2:F<>\"\")*('Reponses Beaufort'!F2:F<=2)+('Reponses Beaufort'!G2:G<>\"\")*('Reponses Beaufort'!G2:G<=2))>0))");
+  dashboard.getRange('B7').setFormula("=SUMPRODUCT(ISTEXT('Reponses Beaufort'!I2:I)*('Reponses Beaufort'!I2:I<>\"\"))");
+  dashboard.getRange('B8').setFormula("=SUMPRODUCT(ISTEXT('Reponses Beaufort'!K2:K)*('Reponses Beaufort'!K2:K<>\"\"))");
+  SOURCES.forEach(function (source, index) {
+    const row = index + 10;
+    dashboard.getRange(row, 1).setValue(source);
+    dashboard.getRange(row, 2).setFormula("=SUMPRODUCT(--('Reponses Beaufort'!H2:H=A" + row + '))');
+  });
+  dashboard.getRange('B3:B5').setNumberFormat('0.00');
+  dashboard.getRange('A1:B1').setBackground('#ffcc00').setFontWeight('bold');
+  dashboard.getRange('A9:B9').setBackground('#ffcc00').setFontWeight('bold');
+  dashboard.getRange('A16:B16').setValues([['Codes utilisés', "=COUNT('Reponses Beaufort'!P2:P)"]]);
+  dashboard.setFrozenRows(1);
+  dashboard.autoResizeColumns(1, 2);
 }
 
 function importLegacyResponses(book, destination) {

@@ -10,6 +10,8 @@
 
 Le tableau de bord suit le nombre de réponses, les trois moyennes, les clients avec au moins une note ≤ 2, les commentaires, les lots gagnés et les sources de découverte. Filtrer les réponses pour lire les commentaires associés aux mauvaises notes.
 
+Si le tableau de bord affiche `#ERROR!`, copier le `Code.gs` à jour, enregistrer et exécuter **setupDashboard**. Les formules fonctionnent quelle que soit la langue du Sheet et les réponses ne sont pas modifiées.
+
 ## Jeu et suivi des cadeaux
 
 L’avis est sauvegardé au clic sur **Envoyer mon avis et jouer**, avant l’accès à la carte. Une API Vercel appelle Apps Script et confirme l’enregistrement ; une erreur laisse le formulaire disponible pour réessayer. Un avis abandonné avant ce clic reste non enregistré.
@@ -32,7 +34,7 @@ Le diagnostic `SETUP_REQUIRED` indique que setupBeaufort n’a pas été exécut
 
 ## Résultat et WhatsApp
 
-Le résultat est conservé dans Google Sheets et réaffiché dans l’application après rechargement. Aucune coordonnée n’est demandée avant le jeu. Un gagnant doit saisir son nom complet (au moins deux éléments, nom et prénom) et son numéro WhatsApp pour réclamer son cadeau ; l’application les ajoute à sa ligne de participation (colonnes B, C et Q), et le menu de validation refuse un code gagnant sans ces coordonnées. Le consentement aux actualités/offres WhatsApp est une case séparée, facultative et décochée par défaut : il est stocké en colonnes V (Oui/Non) et W (date d’accord), sans conditionner le cadeau. Les anciens joueurs sans choix enregistré ne doivent pas être considérés comme consentants. Pour un non-gagnant, les coordonnées restent facultatives et Rejouer est disponible sans inscription. Un gagnant inscrit peut ouvrir lui-même WhatsApp pour envoyer au salon un message prérempli avec son code, ou inviter un proche à jouer. Aucun message automatique n’est envoyé via Green API. Les anciennes coordonnées déjà dans la feuille restent conservées.
+Le résultat est conservé dans Google Sheets et réaffiché dans l’application après rechargement. Aucune coordonnée n’est demandée avant le jeu. Une fois la carte grattée, chaque joueur doit saisir son nom complet (au moins deux éléments, nom et prénom) et son numéro WhatsApp pour voir son résultat ; l’application les ajoute à sa ligne de participation (colonnes B, C et Q), et le menu de validation refuse un code gagnant sans ces coordonnées. Le consentement aux actualités/offres WhatsApp est une case séparée, facultative et décochée par défaut : il est stocké en colonnes V (Oui/Non) et W (date d’accord), sans conditionner le cadeau. Les anciens joueurs sans choix enregistré ne doivent pas être considérés comme consentants. Rejouer est ensuite disponible. Un gagnant inscrit peut ouvrir lui-même WhatsApp pour envoyer au salon un message prérempli avec son code, ou inviter un proche à jouer. Aucun message automatique n’est envoyé via Green API. Les anciennes coordonnées déjà dans la feuille restent conservées.
 
 Pour activer le consentement, remplacer le code complet par `Code.gs`, enregistrer et exécuter `setupBeaufort` afin d’ajouter les colonnes V et W sans supprimer les réponses existantes. Puis **Déployer → Gérer les déploiements → crayon → Nouvelle version → Déployer**, sur le déploiement existant. L’URL `/exec` et la configuration Vercel restent les mêmes. Mettre Apps Script à jour avant de redéployer le frontend Vercel.
 

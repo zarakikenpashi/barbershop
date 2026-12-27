@@ -36,3 +36,17 @@ Le résultat est conservé dans Google Sheets et réaffiché dans l’applicatio
 
 Pour activer le consentement, remplacer le code complet par `Code.gs`, enregistrer et exécuter `setupBeaufort` afin d’ajouter les colonnes V et W sans supprimer les réponses existantes. Puis **Déployer → Gérer les déploiements → crayon → Nouvelle version → Déployer**, sur le déploiement existant. L’URL `/exec` et la configuration Vercel restent les mêmes. Mettre Apps Script à jour avant de redéployer le frontend Vercel.
 
+
+
+## Message WhatsApp automatique (Cloud API Meta)
+
+Dès qu’un joueur enregistre son nom et son numéro après le résultat, le script envoie **un seul** message (colonne S = statut, T = ID du message ; un échec s’affiche en S sans bloquer le joueur).
+
+1. Dans Meta for Developers, créer une app Business avec WhatsApp, relever le **Phone number ID** et créer un **token permanent** (utilisateur système).
+2. Créer et faire approuver deux modèles de message (catégorie *Utility*, langue `fr`) :
+   - gagnant : `Bonjour {{1}}, bravo ! Tu as gagné : {{2}}. Présente le code {{3}} au Beaufort BarberShop pour en profiter.`
+   - perdant : `Bonjour {{1}}, merci d’avoir joué et pour ton avis au Beaufort BarberShop. À très vite !`
+3. Apps Script → Paramètres du projet → Propriétés du script : `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_TEMPLATE_WIN`, `WHATSAPP_TEMPLATE_LOSE` (et `WHATSAPP_TEMPLATE_LANG` si ≠ `fr`).
+4. Redéployer : Déployer → Gérer les déploiements → crayon → Nouvelle version.
+
+Sans ces propriétés, aucun message n’est envoyé. Les offres/actualités ne sont envoyées qu’aux joueurs ayant coché le consentement (colonne V = Oui).

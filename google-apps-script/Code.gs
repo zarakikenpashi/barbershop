@@ -97,7 +97,7 @@ function doGet(event) {
   }
   try {
     getResponseSheet();
-    return jsonResult({ ok: true, revision: 'identity-after-result-v6', unlimitedPlays: true, optionalAge: true, automaticWhatsApp: false, marketingConsent: true });
+    return jsonResult({ ok: true, revision: 'identity-after-result-v6', unlimitedPlays: true, optionalAge: true, automaticWhatsApp: Boolean(PropertiesService.getScriptProperties().getProperty('WHATSAPP_TOKEN')), marketingConsent: true });
   } catch {
     return jsonResult({ ok: false, code: 'SETUP_REQUIRED', message: 'Le service de participation n’est pas encore configuré. Merci de prévenir le salon.' });
   }
@@ -188,6 +188,10 @@ function doPost(event) {
         sheet.getRange(rowNumber, 22, 1, 2).setValues([[consent ? 'Oui' : 'Non', consentDate]]);
         row[21] = consent ? 'Oui' : 'Non';
         row[22] = consentDate;
+        // Message de résultat envoyé une seule fois, après saisie du numéro. Un échec n’empêche jamais l’enregistrement.
+        try { sendResultWhatsApp(sheet, rowNumber, row); } catch (error) {
+          sheet.getRange(rowNumber, 19).setValue('Erreur WhatsApp : ' + String(error.message || error).slice(0, 120));
+        }
       }
       return jsonResult(participationResult(row));
     }
@@ -268,4 +272,44 @@ function redeemPromoCode() {
 function safeText(value) {
   const text = String(value == null ? '' : value).slice(0, 5000);
   return /^[=+\-@\s]/.test(text) ? "'" + text : text;
+}
+
+
+// WhatsApp Cloud API (Meta). Propriétés du script : WHATSAPP_TOKEN, WHATSAPP_PHONE_NUMBER_ID,
+// WHATSAPP_TEMPLATE_WIN (variables : prénom, lot, code), WHATSAPP_TEMPLATE_LOSE (variable : prénom),
+// WHATSAPP_TEMPLATE_LANG (défaut fr). Les modèles doivent être approuvés par Meta.
+function sendResultWhatsApp(sheet, rowNumber, row) {
+  const props = PropertiesService.getScriptProperties();
+  const token = props.getProperty('WHATSAPP_TOKEN');
+  const phoneId = props.getProperty('WHATSAPP_PHONE_NUMBER_ID');
+  if (!token || !phoneId) return;
+  if (row[19]) return; // déjà envoyé (ID de message présent)
+  const prizeId = Number(row[17]);
+  const firstName = String(row[1] || '').replace(/^'/, '').trim().split(/\s+/)[0];
+  const won = prizeId > 0 && row[10];
+  const template = props.getProperty(won ? 'WHATSAPP_TEMPLATE_WIN' : 'WHATSAPP_TEMPLATE_LOSE');
+  if (!template) return;
+  const values = won ? [firstName, String(PRIZES[prizeId]), String(row[10])] : [firstName];
+  const response = UrlFetchApp.fetch('https://graph.facebook.com/v21.0/' + phoneId + '/messages', {
+    method: 'post',
+    contentType: 'application/json',
+    headers: { Authorization: 'Bearer ' + token },
+    muteHttpExceptions: true,
+    payload: JSON.stringify({
+      messaging_product: 'whatsapp',
+      to: String(row[16]),
+      type: 'template',
+      template: {
+        name: template,
+        language: { code: props.getProperty('WHATSAPP_TEMPLATE_LANG') || 'fr' },
+        components: [{ type: 'body', parameters: values.map(function (text) { return { type: 'text', text: text }; }) }],
+      },
+    }),
+  });
+  const body = JSON.parse(response.getContentText() || '{}');
+  if (response.getResponseCode() >= 300 || !body.messages) {
+    throw new Error((body.error && body.error.message) || 'HTTP ' + response.getResponseCode());
+  }
+  sheet.getRange(rowNumber, 19, 1, 2).setValues([['Envoyé via WhatsApp Cloud API', body.messages[0].id]]);
+  row[19] = body.messages[0].id;
 }

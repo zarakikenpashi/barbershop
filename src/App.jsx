@@ -574,8 +574,9 @@ const ScratchCard = ({ width = 300, height = 300, finishPercent = 40, onComplete
 
 
 function App() {
-  const [participationId, setParticipationId] = useState(loadParticipationId);
-  const [checkingParticipation, setCheckingParticipation] = useState(() => Boolean(loadParticipationId()));
+  const [participationId, setParticipationId] = useState("");
+  // Partie précédente trouvée sur ce téléphone : { id, result }, result absent si la recherche a échoué.
+  const [savedGame, setSavedGame] = useState(null);
   const [busy, setBusy] = useState(false);
   const [requestError, setRequestError] = useState("");
   const [revealStarted, setRevealStarted] = useState(false);
@@ -616,11 +617,44 @@ function App() {
     setStep(1);
   };
 
-  const restartFresh = () => {
-    try { localStorage.removeItem(PARTICIPATION_KEY); } catch { /* Rien à effacer. */ }
-    setParticipationId("");
+  const showSavedResult = (result) => {
+    if (!result.revealed) return;
+    const hasContact = Boolean(result.nomPrenom && result.contact);
+    setWonReward(REWARDS.find((reward) => reward.id === result.rewardId));
+    setPromoCode(result.codePromo || "");
+    setScratchDone(true);
+    setValue('fullName', result.nomPrenom || '');
+    setValue('whatsapp', result.contact || '');
+    setContactSaved(hasContact);
+    setResultPane(hasContact ? "prize" : "contact");
+    setMarketingConsent(Boolean(result.marketingConsent));
+  };
+
+  const resumeGame = async () => {
+    if (savingRef.current || !savedGame) return;
+    savingRef.current = true;
     setRequestError("");
-    setCheckingParticipation(false);
+    try {
+      let { result } = savedGame;
+      if (!result) {
+        setBusy(true);
+        result = await participationRequest({ action: 'status', participationId: savedGame.id });
+      }
+      if (!result.saved) {
+        setSavedGame(null);
+        throw new Error("Aucune partie à reprendre. Tu peux en commencer une nouvelle.");
+      }
+      try { localStorage.setItem(PARTICIPATION_KEY, savedGame.id); } catch { /* La partie reste disponible en mémoire. */ }
+      setParticipationId(savedGame.id);
+      showSavedResult(result);
+      setSavedGame(null);
+      setStep(5);
+    } catch (error) {
+      setRequestError(error.message);
+    } finally {
+      savingRef.current = false;
+      setBusy(false);
+    }
   };
 
   const goNext = () => setStep((s) => s + 1);
@@ -637,27 +671,14 @@ function App() {
     const id = loadParticipationId();
     if (!id) return;
     let cancelled = false;
+    // Recherche en arrière-plan : l’accueil reste utilisable. Ignorée si une nouvelle partie a commencé entre-temps.
+    const offerResume = (game) => { if (!cancelled && loadParticipationId() === id) setSavedGame(game); };
     participationRequest({ action: 'status', participationId: id }).then((result) => {
-      if (cancelled) return;
-      if (result.saved) {
-        setStep(5);
-        if (result.revealed) {
-          setWonReward(REWARDS.find((reward) => reward.id === result.rewardId));
-          setPromoCode(result.codePromo || "");
-          setScratchDone(true);
-          setValue('fullName', result.nomPrenom || '');
-          setValue('whatsapp', result.contact || '');
-          setContactSaved(Boolean(result.nomPrenom && result.contact));
-          setResultPane(result.nomPrenom && result.contact ? "share" : "contact");
-          setMarketingConsent(Boolean(result.marketingConsent));
-        }
-      }
-      setCheckingParticipation(false);
-    }).catch((error) => {
-      if (!cancelled) setRequestError(error.message);
-    });
+      const lostAndFinished = result.revealed && result.rewardId === 0 && result.nomPrenom && result.contact;
+      if (result.saved && !lostAndFinished) offerResume({ id, result });
+    }).catch(() => offerResume({ id }));
     return () => { cancelled = true; };
-  }, [setValue]);
+  }, []);
 
   const revealRef = useRef(null);
 
@@ -721,17 +742,9 @@ function App() {
     try {
       const result = await participationRequest(payload);
       if (!result.saved) throw new Error("Ton avis n’a pas pu être enregistré. Réessaie.");
+      setSavedGame(null);
       setStep(5);
-      if (result.revealed) {
-        setWonReward(REWARDS.find((item) => item.id === result.rewardId));
-        setPromoCode(result.codePromo || "");
-        setScratchDone(true);
-        setValue('fullName', result.nomPrenom || '');
-        setValue('whatsapp', result.contact || '');
-        setContactSaved(Boolean(result.nomPrenom && result.contact));
-        setResultPane(result.nomPrenom && result.contact ? "share" : "contact");
-        setMarketingConsent(Boolean(result.marketingConsent));
-      }
+      showSavedResult(result);
     } catch (error) {
       setRequestError(error.message);
     } finally {
@@ -771,25 +784,14 @@ function App() {
           <div className="loading-overlay">
             <div className="loading-panel" role="status" aria-live="polite" aria-atomic="true">
               <span className="loading-spinner" aria-hidden="true" />
-              <h2>{step === 5 ? "On prépare ton résultat…" : "On enregistre ton avis…"}</h2>
-              <p>{step === 5 ? "Encore un instant pour découvrir ta surprise." : "Encore un instant, ta carte arrive."}</p>
+              <h2>{step === 1 ? "On retrouve ta partie…" : step === 5 ? "On prépare ton résultat…" : "On enregistre ton avis…"}</h2>
+              <p>{step === 1 ? "Encore un instant." : step === 5 ? "Encore un instant pour découvrir ta surprise." : "Encore un instant, ta carte arrive."}</p>
             </div>
           </div>
         )}
 
         {/* Étape 1 — Accueil */}
-        {checkingParticipation ? (
-          <div className="connection-state" role="status">
-            <div className="loading-placeholder" aria-hidden="true"><span /><span /><span /></div>
-            <p>{requestError || "On retrouve ta participation…"}</p>
-            {requestError && (
-              <>
-                <Button onClick={() => window.location.reload()}>Réessayer</Button>
-                <Button variant="secondary" onClick={restartFresh}>Recommencer</Button>
-              </>
-            )}
-          </div>
-        ) : step === 1 && (
+        {step === 1 && (
           <div className="welcome-screen">
             <div className="welcome-photo"><img className="salon-photo" src="/banner.jpg" alt="Une coupe au barbershop" fetchPriority="high" /></div>
             <div className="welcome-shade" aria-hidden="true" />
@@ -809,14 +811,16 @@ function App() {
               </ul>
             </div>
             <div className="welcome-action">
-              <Button onClick={goNext}>Jouer maintenant</Button>
-              <p className="footnote">Tu peux participer plusieurs fois. Si tu gagnes, ton nom complet et ton WhatsApp seront demandés pour réclamer ton cadeau.</p>
+              <Button onClick={() => { setRequestError(""); goNext(); }} disabled={busy}>Jouer maintenant</Button>
+              {savedGame && <button type="button" className="text-button" disabled={busy} onClick={resumeGame}>Reprendre ma partie</button>}
+              {requestError && <p className="footnote" role="alert">{requestError}</p>}
+              <p className="footnote">Tu peux participer plusieurs fois. Ton nom complet et ton WhatsApp seront demandés avant de voir ton résultat.</p>
             </div>
           </div>
         )}
 
         {/* Étapes 2–6 */}
-        {!checkingParticipation && step >= 2 && step <= 5 && (
+        {step >= 2 && step <= 5 && (
           <div className="flow-screen">
             <StepHeader step={step} onBack={step === 5 || busy ? undefined : goBack} />
 

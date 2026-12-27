@@ -1,6 +1,6 @@
 # Beaufort Barbershop
 
-Application de satisfaction client pour Le BeauFORT BarberShop. Le parcours commence par trois notes (coupe, accueil, attente), la source de découverte et un commentaire facultatif. La tranche d’âge est facultative ; aucune coordonnée n’est demandée avant le jeu. Après le résultat, seuls les gagnants doivent enregistrer leur nom complet et leur WhatsApp pour réclamer leur cadeau. Le consentement à recevoir des actualités et offres WhatsApp est distinct, facultatif et décoché par défaut. Pour les autres, les coordonnées restent facultatives et Rejouer est disponible sans inscription. Le résultat reste visible dans l’application ; le joueur peut choisir d’écrire au salon sur WhatsApp pour présenter son code ou d’inviter un proche à jouer.
+Application de satisfaction client pour Le BeauFORT BarberShop. Le parcours commence par trois notes (coupe, accueil, attente), la source de découverte et un commentaire facultatif. La tranche d’âge est facultative ; aucune coordonnée n’est demandée avant la fin du jeu. Une fois la carte grattée, et avant d’afficher le résultat, le joueur enregistre son nom complet et son WhatsApp (obligatoires). Le consentement à recevoir des actualités et offres WhatsApp est distinct, facultatif et décoché par défaut. Rejouer est ensuite disponible. Le résultat reste visible dans l’application ; le joueur peut choisir d’écrire au salon sur WhatsApp pour présenter son code ou d’inviter un proche à jouer.
 
 ## Développement
 

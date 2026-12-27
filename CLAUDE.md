@@ -23,7 +23,7 @@ No test suite is configured.
 2. Emoji ratings: cut, welcome, waiting time
 3. Discovery source + optional free-text feedback
 4. Optional age range → saves the participation
-5. Scratch card (3×3 symbol grid, 3 scissors = win) → prize card with code → name + WhatsApp to claim (optional if no prize)
+5. Scratch card (3×3 symbol grid, 3 scissors = win) → name + WhatsApp required before the result is shown (neutral wording, so it does not reveal win/lose) → prize card with code → share screen
 
 A "charge" meter and step names in the header show progress toward the scratch card.
 

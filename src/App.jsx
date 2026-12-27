@@ -590,7 +590,7 @@ function App() {
 
   const { register, handleSubmit, formState: { errors }, getValues, reset, setValue } = useForm();
   const [contactSaved, setContactSaved] = useState(false);
-  const [resultPane, setResultPane] = useState("prize");
+  const [resultPane, setResultPane] = useState("contact");
   const [marketingConsent, setMarketingConsent] = useState(false);
 
   const startNewGame = () => {
@@ -605,7 +605,7 @@ function App() {
     setWonReward(null);
     setPromoCode("");
     setContactSaved(false);
-    setResultPane("prize");
+    setResultPane("contact");
     setMarketingConsent(false);
     setValue('fullName', '');
     setValue('whatsapp', '');
@@ -648,7 +648,7 @@ function App() {
           setValue('fullName', result.nomPrenom || '');
           setValue('whatsapp', result.contact || '');
           setContactSaved(Boolean(result.nomPrenom && result.contact));
-          if (result.nomPrenom && result.contact) setResultPane("share");
+          setResultPane(result.nomPrenom && result.contact ? "share" : "contact");
           setMarketingConsent(Boolean(result.marketingConsent));
         }
       }
@@ -729,6 +729,7 @@ function App() {
         setValue('fullName', result.nomPrenom || '');
         setValue('whatsapp', result.contact || '');
         setContactSaved(Boolean(result.nomPrenom && result.contact));
+        setResultPane(result.nomPrenom && result.contact ? "share" : "contact");
         setMarketingConsent(Boolean(result.marketingConsent));
       }
     } catch (error) {
@@ -751,8 +752,9 @@ function App() {
         marketingConsent,
       });
       if (!result.saved || !result.revealed) throw new Error("Tes coordonnées n’ont pas pu être associées à ton résultat.");
+      // Première saisie : le résultat s’affiche seulement maintenant. Ensuite, retour au partage.
+      setResultPane(contactSaved ? "share" : "prize");
       setContactSaved(true);
-      setResultPane("share");
       setMarketingConsent(Boolean(result.marketingConsent));
     } catch (error) {
       setRequestError(error.message);
@@ -961,11 +963,11 @@ function App() {
                           <WinMessage reward={wonReward} promoCode={promoCode} />
                           <div className="form-action">
                             {wonReward.id !== 0 ? (
-                              <Button onClick={() => setResultPane("contact")}>Réclamer mon cadeau</Button>
+                              <Button onClick={() => setResultPane("share")}>Continuer</Button>
                             ) : (
                               <>
                                 <Button onClick={startNewGame} disabled={busy}>Rejouer</Button>
-                                <button type="button" className="text-button" onClick={() => setResultPane("contact")}>Laisser mes coordonnées (facultatif)</button>
+                                <button type="button" className="text-button" onClick={() => setResultPane("share")}>Inviter un proche</button>
                               </>
                             )}
                           </div>
@@ -973,9 +975,9 @@ function App() {
                       ) : resultPane === "contact" ? (
                         <form onSubmit={handleSubmit(savePlayerProfile)} className="flow-form">
                           <div className="screen-heading">
-                            <p className="section-label">{wonReward.id !== 0 ? "Réclamer mon cadeau" : "Garder le contact (facultatif)"}</p>
+                            <p className="section-label">{contactSaved ? "Mes coordonnées" : "Dernière étape"}</p>
                             <h1 className="screen-title">Tes coordonnées.</h1>
-                            <p className="screen-description">{wonReward.id !== 0 ? "Pour associer ton cadeau à ton identité et le réclamer au salon." : "Si tu veux que le salon puisse te recontacter."}</p>
+                            <p className="screen-description">{contactSaved ? "Tu peux corriger ton nom ou ton numéro." : "Laisse ton nom et ton numéro WhatsApp pour découvrir ton résultat."}</p>
                           </div>
                           <div className="form-fields">
                             <Input label="Nom et prénom" type="text" autoComplete="name" placeholder="Ex : Yao Kouassi" {...register("fullName", { required: "Ton nom et ton prénom sont requis", validate: (value) => value.trim().split(/\s+/).length >= 2 || "Saisis ton nom et ton prénom" })} error={errors.fullName?.message} />
@@ -986,8 +988,8 @@ function App() {
                             </label>
                           </div>
                           <div className="form-action">
-                            <Button type="submit" disabled={busy}>{busy ? "Enregistrement…" : contactSaved ? "Mettre à jour mes coordonnées" : "Enregistrer mes coordonnées"}</Button>
-                            <button type="button" className="text-button" disabled={busy} onClick={() => setResultPane(contactSaved ? "share" : "prize")}>Retour</button>
+                            <Button type="submit" disabled={busy}>{busy ? "Enregistrement…" : contactSaved ? "Mettre à jour mes coordonnées" : "Voir mon résultat"}</Button>
+                            {contactSaved && <button type="button" className="text-button" disabled={busy} onClick={() => setResultPane("share")}>Retour</button>}
                           </div>
                         </form>
                       ) : (

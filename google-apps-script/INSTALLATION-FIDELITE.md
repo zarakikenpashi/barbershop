@@ -12,15 +12,21 @@ La carte utilise son propre Google Sheets et son propre script. Ne pas les méla
 
 ## Fonctionnement
 
-- Le client scanne l’affiche. À la première visite, il donne son nom et son numéro. Ensuite, le scan suffit sur le même téléphone. Sur un autre téléphone, le même numéro retrouve la carte.
-- Le coiffeur voit la demande sur `/fidelite/coiffeur` et appuie sur **Valider** ou **Refuser**. Le tampon et la tombola n’existent qu’après validation. Le nom du coiffeur est noté dans l’onglet **Visites**.
-- Une demande non traitée disparaît le lendemain. Une seule coupe validée par numéro et par jour.
-- Tombola à chaque coupe, de la 5e à la 10e case. La coupe suivante ouvre une nouvelle carte, qui repart de 1.
+- Le client scanne l’affiche une seule fois, donne son nom et son numéro, et reçoit sa carte. Il la garde en favori ou sur l’écran d’accueil.
+- Après chaque coupe, il montre le QR code de sa carte. Le coiffeur le scanne depuis `/fidelite/coiffeur`, ou avec l’appareil photo de son téléphone, puis appuie sur **Ajouter la coupe**. La carte du client se met à jour seule.
+- Une deuxième coupe le même jour demande une confirmation. Le nom du coiffeur est noté dans l’onglet **Visites**.
+- Client sans sa carte ou nouveau téléphone : le coiffeur le cherche par nom ou numéro, puis **Rouvrir sa carte**. Vérifier le numéro avant.
+- Tombola à chaque coupe, de la 5e à la 10e.
+- À 10 tampons, le coiffeur remet le cadeau (`FULL_CARD_GIFT`, « Coupe offerte ») et une nouvelle carte commence.
 - Une chance sur cinq de gagner, avec les mêmes lots que le jeu. Le lot est tiré à la validation de la coupe et affiché après le grattage.
-- Pour remettre un lot : sur `/fidelite/coiffeur`, saisir le code du client. Le menu **Fidélité Beaufort** du Google Sheets le fait aussi sur ordinateur. Un code ne sert qu’une fois.
+- Les lots gagnés apparaissent quand le coiffeur scanne la carte. Il appuie sur **Remettre**. Un lot ne sert qu’une fois.
 
-Les règles se changent en haut de `Fidelite.gs`. Après chaque modification : **Gérer les déploiements → crayon → Nouvelle version**. Les textes « dès la 5e » de `src/Loyalty.jsx` et `src/LoyaltyPoster.jsx` sont à adapter si la règle change.
+Les règles se changent en haut de `Fidelite.gs`. Après chaque modification : **Gérer les déploiements → crayon → Nouvelle version**. Le texte « dès la 5e » de `src/LoyaltyPoster.jsx` est à adapter si la règle change.
 
-Si une photo du QR code circule : changer le **Code du QR imprimé** dans Réglages et réimprimer l’affiche. L’ancien QR code ne marche plus.
+Si une photo du QR code circule : changer le **Code du QR imprimé** dans Réglages et réimprimer l’affiche. L’ancien QR code n’inscrit plus personne ; les cartes existantes continuent de marcher.
 
 Pour retirer l’accès à un coiffeur : supprimer sa ligne dans Réglages.
+
+## Apple Wallet et Google Wallet
+
+La carte est une page web. Pour la mettre dans les portefeuilles des téléphones, il faut un compte Apple Developer payant (certificat « Pass Type ID ») et un compte émetteur Google Wallet approuvé par Google.

@@ -1,19 +1,9 @@
 import { useEffect, useState } from "react";
-import qrcode from "qrcode-generator";
 import { DEMO_MODE } from "./game.js";
+import QrCode from "./QrCode.jsx";
 import { Button, Input } from "./ui.jsx";
 
-function qrPath(text) {
-  const qr = qrcode(0, "M");
-  qr.addData(text);
-  qr.make();
-  const size = qr.getModuleCount();
-  let path = "";
-  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) if (qr.isDark(y, x)) path += `M${x} ${y}h1v1h-1z`;
-  return { path, size };
-}
-
-function visitUrl(code) {
+function joinUrl(code) {
   const url = new URL("/fidelite", window.location.origin);
   if (DEMO_MODE) url.searchParams.set("demo", DEMO_MODE);
   url.searchParams.set("c", code);
@@ -23,7 +13,6 @@ function visitUrl(code) {
 function LoyaltyPoster() {
   const [draft, setDraft] = useState(DEMO_MODE ? "demo" : "");
   const code = draft.trim();
-  const qr = code ? qrPath(visitUrl(code)) : null;
 
   useEffect(() => { document.title = "Beaufort Barbershop — Affiche à imprimer"; }, []);
 
@@ -34,13 +23,14 @@ function LoyaltyPoster() {
         <Button type="submit" disabled={!code}>Imprimer l’affiche</Button>
         <p className="footnote">Le QR code ouvre {window.location.host}. N’imprime que depuis l’adresse définitive du site.</p>
       </form>
-      {qr && (
+      {code && (
         <section className="poster" aria-label="Affiche à imprimer">
           <img src="/logo-wide.png" alt="Le Beaufort Barbershop" />
-          <h1>Coupe terminée ?<br />Scanne ta carte.</h1>
-          <svg viewBox={`0 0 ${qr.size} ${qr.size}`} shapeRendering="crispEdges" role="img" aria-label="QR code de la carte de fidélité"><path d={qr.path} fill="#000" /></svg>
+          <h1>Ta carte de fidélité sur ton téléphone.</h1>
+          <QrCode text={joinUrl(code)} label="QR code d’inscription" />
           <ol>
-            <li>Chaque coupe remplit une case de ta carte.</li>
+            <li>Scanne une seule fois pour créer ta carte.</li>
+            <li>Montre-la à ton coiffeur après chaque coupe.</li>
             <li><strong>Dès la 5e coupe, gratte et tente de gagner un lot.</strong></li>
           </ol>
         </section>

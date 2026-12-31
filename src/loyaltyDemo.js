@@ -1,20 +1,12 @@
 // Simule la carte de fidélité en mémoire : aucun appel réseau, chaque scan compte comme un nouveau jour.
 import { DEMO_MODE, REWARDS } from "./game.js";
 
-const state = { token: "demo", firstName: "Yao", stamps: 0, cardNumber: 1, cardSize: 10, visitsBeforeDraw: 4, today: null, pendingDraws: [], prizes: [] };
-const requests = [
-  { visitId: "a", name: "Yao Kouassi", phoneEnd: "0001", time: "10:42", nextStamp: 5, cardSize: 10 },
-  { visitId: "b", name: "Awa Koné", phoneEnd: "0002", time: "10:47", nextStamp: 2, cardSize: 10 },
-];
-let visitId = "";
+const card = { token: "demo", scanCode: "demo", name: "Yao Kouassi", stamps: 0, cardNumber: 1, cardSize: 10, visitsBeforeDraw: 4, gift: "Coupe offerte", pendingDraws: [], prizes: [] };
+const client = { id: "demo", name: "Yao Kouassi", phoneEnd: "0001", stamps: 9, cardNumber: 1, cardSize: 10, gift: "Coupe offerte", lastVisit: "12/12/2026", prizes: [{ title: "30% de réduction", code: "DEMO" }] };
+let cutsToday = 6;
 let draws = 0;
 
-function approve() {
-  if (state.stamps >= state.cardSize) { state.stamps = 0; state.cardNumber++; }
-  state.stamps++;
-  if (state.stamps > state.visitsBeforeDraw) state.pendingDraws = [...state.pendingDraws, visitId];
-  state.today = "validated";
-}
+const emptyCard = (target) => { target.stamps = 0; target.cardNumber++; };
 
 function reveal(id) {
   const isWin = DEMO_MODE === "win" || (DEMO_MODE !== "lose" && draws % 2 === 0);
@@ -22,21 +14,31 @@ function reveal(id) {
   const rewardId = isWin ? prizes[draws % prizes.length].id : 0;
   const codePromo = isWin ? "DEMO-" + Math.random().toString(36).slice(2, 6).toUpperCase() : "";
   draws++;
-  state.pendingDraws = state.pendingDraws.filter((item) => item !== id);
-  if (isWin) state.prizes = [...state.prizes, { rewardId, code: codePromo }];
+  card.pendingDraws = card.pendingDraws.filter((item) => item !== id);
+  if (isWin) card.prizes = [...card.prizes, { rewardId, code: codePromo }];
   return { rewardId, codePromo };
 }
 
+const STAFF_ACTIONS = {
+  staff: () => ({ staff: "Moussa", clients: 48, cutsToday }),
+  search: () => ({ results: [{ ...client }] }),
+  client: () => ({ client: { ...client } }),
+  link: () => ({ token: "00000000-0000-4000-8000-000000000000" }),
+  stamp: () => { client.stamps++; cutsToday++; return { client: { ...client } }; },
+  gift: () => { emptyCard(client); return { client: { ...client } }; },
+  prize: () => { client.prizes = []; return { client: { ...client } }; },
+};
+
 export async function demoLoyaltyRequest(payload) {
   await new Promise((resolve) => setTimeout(resolve, 350));
-  if (payload.action === "prize") return { ok: true, prize: "Coupe gratuite", name: "Yao Kouassi", phoneEnd: "0001", used: payload.confirm === true };
-  if (payload.action === "decide") requests.splice(requests.findIndex((item) => item.visitId === payload.visitId), 1);
-  if (payload.action === "decide" || payload.action === "staff") return { ok: true, staff: "Démo", waiting: [...requests] };
-  if (payload.action === "visit") {
-    if (payload.nomPrenom) state.firstName = payload.nomPrenom.split(/\s+/)[0];
-    visitId = payload.visitId;
-    state.today = "waiting";
+  if (STAFF_ACTIONS[payload.action]) return { ok: true, ...STAFF_ACTIONS[payload.action]() };
+  if (payload.action === "join") card.name = payload.nomPrenom;
+  if (payload.action === "demo-scan") {
+    if (card.stamps >= card.cardSize) emptyCard(card);
+    else {
+      card.stamps++;
+      if (card.stamps > card.visitsBeforeDraw) card.pendingDraws = [...card.pendingDraws, crypto.randomUUID()];
+    }
   }
-  if (payload.action === "demo-approve") approve();
-  return { ok: true, ...state, ...(payload.action === "reveal" ? reveal(payload.visitId) : {}) };
+  return { ok: true, ...card, ...(payload.action === "reveal" ? reveal(payload.visitId) : {}) };
 }

@@ -49,153 +49,136 @@ function service() {
     clients: sheets['Clients fidélité'], visits: sheets.Visites, context, request,
     setDraw: value => { draw = value; },
     wait: ms => { now += ms; },
-    scan: (extra = {}) => request({ action: 'visit', visitId: randomUUID(), code: CODE, nomPrenom: 'Yao Kouassi', contact: '07 00 00 00 01', ...extra }),
-    waiting: () => request({ action: 'staff', staffCode: STAFF }).waiting,
-    decide: (visitId, approve = true, staffCode = STAFF) => request({ action: 'decide', staffCode, visitId, approve }),
-    // Une coupe complète : scan, validation, puis lecture de la carte.
-    cut(extra) {
-      const scanned = this.scan(extra);
-      this.decide(this.waiting().at(-1).visitId);
-      return request({ action: 'card', token: scanned.token });
-    },
+    join: (extra = {}) => request({ action: 'join', token: randomUUID(), code: CODE, nomPrenom: 'Yao Kouassi', contact: '07 00 00 00 01', ...extra }),
+    card: token => request({ action: 'card', token }),
+    staff: (action, extra = {}) => request({ action, staffCode: STAFF, visitId: randomUUID(), ...extra }),
   };
 }
 
-test('le scan attend le coiffeur : ni tampon, ni tombola avant validation', () => {
+// Client inscrit avec n coupes, une par jour ; le tirage de la dernière est choisi.
+function withCuts(n, lastDraw = 0.99) {
   const app = service();
-  for (let n = 1; n <= 4; n++) { app.cut(); app.wait(DAY); }
-  app.setDraw(0.01);
-  const scanned = app.scan();
-  assert.equal(scanned.today, 'waiting');
-  assert.equal(scanned.stamps, 4);
-  assert.deepEqual(scanned.pendingDraws, []);
-  assert.equal(app.visits[4][9], '');
-  const [item] = app.waiting();
-  assert.deepEqual({ ...item, visitId: '', time: '' }, { visitId: '', name: 'Yao Kouassi', phoneEnd: '0001', time: '', nextStamp: 5, cardSize: 10 });
-  assert.deepEqual(app.decide(item.visitId).waiting, []);
-  const card = app.request({ action: 'card', token: scanned.token });
-  assert.equal(card.today, 'validated');
-  assert.equal(card.stamps, 5);
-  assert.equal(card.pendingDraws.length, 1);
-  assert.equal(app.visits[4][13], 'Moussa');
-});
-
-test('un double appui ne donne pas deux tampons, un refus n’en donne aucun et permet de rescanner', () => {
-  const app = service();
-  const { token } = app.scan();
-  const [{ visitId }] = app.waiting();
-  app.decide(visitId);
-  app.decide(visitId);
-  app.decide(visitId, false);
-  assert.equal(app.request({ action: 'card', token }).stamps, 1);
-  app.wait(DAY);
-  app.scan();
-  app.decide(app.waiting()[0].visitId, false);
-  assert.equal(app.request({ action: 'card', token }).today, 'refused');
-  assert.equal(app.scan().today, 'waiting');
-  assert.equal(app.waiting().length, 1);
-});
-
-test('sans code coiffeur valable, rien n’est visible ni validé', () => {
-  const app = service();
-  const { token } = app.scan();
-  const [{ visitId }] = app.waiting();
-  for (const staffCode of ['', null, '1234', 'mauvais-code', CODE]) {
-    assert.equal(app.request({ action: 'staff', staffCode }).code, 'WRONG_STAFF_CODE');
-    assert.equal(app.decide(visitId, true, staffCode).code, 'WRONG_STAFF_CODE');
-    assert.equal(app.request({ action: 'prize', staffCode, code: 'x' }).code, 'WRONG_STAFF_CODE');
-  }
-  assert.equal(app.request({ action: 'card', token }).stamps, 0);
-});
-
-test('une demande oubliée disparaît le lendemain et ne bloque pas la suivante', () => {
-  const app = service();
-  app.scan();
-  const [{ visitId }] = app.waiting();
-  app.wait(DAY);
-  assert.deepEqual(app.waiting(), []);
-  app.decide(visitId);
-  assert.equal(app.clients[0][3], 0);
-  assert.equal(app.scan().today, 'waiting');
-  assert.equal(app.waiting().length, 1);
-});
-
-test('tombola à chaque coupe dès la 5e, puis nouvelle carte après 10', () => {
-  const app = service();
-  for (let n = 1; n <= 11; n++) {
-    const card = app.cut();
-    assert.equal(card.stamps, n === 11 ? 1 : n);
-    assert.equal(card.cardNumber, n === 11 ? 2 : 1);
-    assert.equal(card.pendingDraws.length, Math.min(Math.max(n - 4, 0), 6));
+  const { token, scanCode: id } = app.join();
+  for (let i = 1; i <= n; i++) {
+    if (i === n) app.setDraw(lastDraw);
+    assert.equal(app.staff('stamp', { id }).ok, true);
     app.wait(DAY);
   }
+  return { app, token, id };
+}
+
+test('inscription unique : carte vide avec son propre QR code, sans tampon', () => {
+  const app = service();
+  const card = app.join();
+  assert.equal(card.stamps, 0);
+  assert.match(card.scanCode, /^[a-f0-9]{16}$/);
+  assert.notEqual(card.scanCode, card.token);
+  assert.equal(app.visits.length, 0);
+  assert.deepEqual(app.card(card.token), card);
+});
+
+test('un numéro connu ne suffit pas pour ouvrir la carte d’un autre', () => {
+  const app = service();
+  const first = app.join();
+  const other = app.join({ contact: '+225 07 00 00 00 01' });
+  assert.equal(other.code, 'ALREADY_JOINED');
+  assert.equal(other.token, undefined);
+  // Même téléphone, demande répétée après une coupure réseau.
+  assert.deepEqual(app.join({ token: first.token }), first);
   assert.equal(app.clients.length, 1);
-  assert.equal(app.clients[0][5], 11);
 });
 
-test('une seule coupe par jour et par numéro, quel que soit le format du numéro', () => {
+test('inscription : ancien QR code, numéro ou nom invalides refusés', () => {
   const app = service();
-  app.scan();
-  app.scan({ contact: '+225 07 00 00 00 01' });
-  assert.equal(app.waiting().length, 1);
-  app.decide(app.waiting()[0].visitId);
-  assert.equal(app.scan().today, 'validated');
-  assert.equal(app.visits.length, 1);
-  app.scan({ contact: '05 00 00 00 02' });
-  assert.equal(app.clients.length, 2);
-});
-
-test('un ancien QR code est refusé et une demande répétée ne compte qu’une fois', () => {
-  const app = service();
-  for (const code of ['autre', '', undefined]) assert.equal(app.scan({ code }).code, 'WRONG_QR');
+  for (const code of ['autre', '', null]) assert.equal(app.join({ code }).code, 'WRONG_QR');
+  for (const contact of ['88405840', '22588405840', 'abc', '=1+1']) assert.equal(app.join({ contact }).code, 'INVALID');
+  assert.equal(app.join({ nomPrenom: ' ' }).code, 'INVALID');
+  assert.equal(app.join({ token: 'x' }).code, 'INVALID');
   assert.equal(app.clients.length, 0);
-  const visitId = randomUUID();
-  const first = app.scan({ visitId });
-  assert.deepEqual(app.scan({ visitId }), first);
-  assert.equal(app.visits.length, 1);
 });
 
-test('le lot est caché avant grattage, puis remis une seule fois par le coiffeur', () => {
+test('tombola à chaque coupe dès la 5e, cadeau à 10, puis nouvelle carte', () => {
   const app = service();
-  let card;
-  for (let n = 1; n <= 5; n++) { app.setDraw(n === 5 ? 0.01 : 0.99); card = app.cut(); app.wait(DAY); }
-  const { token, pendingDraws: [visitId] } = card;
+  const { token, scanCode: id } = app.join();
+  assert.equal(app.staff('gift', { id }).ok, false);
+  for (let n = 1; n <= 10; n++) {
+    assert.equal(app.staff('stamp', { id }).client.stamps, n);
+    assert.equal(app.card(token).pendingDraws.length, Math.max(n - 4, 0));
+    app.wait(DAY);
+  }
+  assert.equal(app.staff('stamp', { id }).code, 'CARD_FULL');
+  const visitId = randomUUID();
+  assert.equal(app.staff('gift', { id, visitId }).client.stamps, 0);
+  assert.equal(app.staff('gift', { id, visitId }).ok, true);
+  assert.equal(app.staff('gift', { id }).ok, false);
+  const card = app.card(token);
+  assert.equal(card.cardNumber, 2);
+  assert.equal(card.pendingDraws.length, 6);
+  assert.equal(app.staff('stamp', { id }).client.stamps, 1);
+  assert.equal(app.clients[0][5], 11);
+  assert.equal(app.visits.filter(row => row[12] === 'Cadeau').length, 1);
+});
+
+test('double appui compté une fois, deuxième coupe du jour seulement après confirmation', () => {
+  const app = service();
+  const { scanCode: id } = app.join();
+  const visitId = randomUUID();
+  app.staff('stamp', { id, visitId });
+  assert.equal(app.staff('stamp', { id, visitId }).client.stamps, 1);
+  assert.equal(app.staff('stamp', { id }).code, 'ALREADY_TODAY');
+  assert.equal(app.staff('stamp', { id, confirm: true }).client.stamps, 2);
+  assert.equal(app.visits[0][13], 'Moussa');
+});
+
+test('sans code coiffeur valable, aucune action n’est possible', () => {
+  const app = service();
+  const { token, scanCode: id } = app.join();
+  for (const staffCode of ['', null, '1234', 'mauvais-code', CODE]) {
+    for (const action of ['staff', 'search', 'client', 'link', 'stamp', 'gift', 'prize']) {
+      assert.equal(app.staff(action, { id, staffCode, query: 'yao' }).code, 'WRONG_STAFF_CODE');
+    }
+  }
+  assert.equal(app.card(token).stamps, 0);
+});
+
+test('recherche par nom ou numéro et réouverture de la carte', () => {
+  const app = service();
+  const { token, scanCode: id } = app.join();
+  for (const query of ['kouas', '07 00 00 00 01', '0001']) assert.equal(app.staff('search', { query }).results[0]?.id, id, query);
+  for (const query of ['', 'ya', 'zzz']) assert.deepEqual(app.staff('search', { query }).results, []);
+  assert.equal(JSON.stringify(app.staff('client', { id })).includes(token), false);
+  assert.equal(app.staff('link', { id }).token, token);
+  assert.equal(app.staff('client', { id: '' }).ok, false);
+  assert.equal(app.staff('client', { id: 'inconnu' }).ok, false);
+});
+
+test('le lot est caché avant grattage, puis remis une seule fois', () => {
+  const { app, token, id } = withCuts(5, 0.01);
+  const card = app.card(token);
   assert.equal(JSON.stringify(card).includes('BFT-'), false);
+  assert.deepEqual(app.staff('client', { id }).client.prizes, []);
   const code = app.visits[4][9];
-  const prize = confirm => app.request({ action: 'prize', staffCode: STAFF, code: code.toLowerCase(), confirm });
-  assert.equal(prize(true).ok, false);
-  const won = app.request({ action: 'reveal', token, visitId });
-  assert.equal(won.rewardId, 1);
-  assert.equal(won.codePromo, code);
+  assert.equal(app.staff('prize', { id, code }).ok, false);
+  const [visitId] = card.pendingDraws;
+  assert.equal(app.request({ action: 'reveal', token, visitId }).rewardId, 1);
   assert.equal(app.request({ action: 'reveal', token, visitId }).codePromo, code);
-  assert.equal(app.request({ action: 'card', token }).prizes.length, 1);
-  assert.equal(prize(false).prize, 'Coupe gratuite');
-  assert.equal(prize(false).used, false);
-  assert.equal(prize(true).used, true);
-  assert.equal(prize(true).ok, false);
+  assert.deepEqual(app.staff('client', { id }).client.prizes, [{ title: 'Coupe gratuite', code }]);
+  assert.deepEqual(app.staff('prize', { id, code }).client.prizes, []);
+  assert.equal(app.staff('prize', { id, code }).ok, false);
+  assert.equal(app.staff('prize', { id, code: '' }).ok, false);
   assert.equal(app.visits[4][14], 'Moussa');
   assert.equal(app.context.consumePrizeCode(code), 'Ce code a déjà été utilisé.');
-  assert.deepEqual(app.request({ action: 'card', token }).prizes, []);
 });
 
 test('chaque lot reste atteignable et le taux de gain est de 20 %', () => {
-  for (const [draw, prize] of [[0, 1], [0.05, 2], [0.09, 3], [0.13, 4], [0.1999, 5], [0.2, 0]]) {
-    const app = service();
-    app.setDraw(draw);
-    for (let n = 1; n <= 5; n++) { app.cut(); app.wait(DAY); }
-    assert.equal(app.visits[4][7], prize);
-  }
+  for (const [draw, prize] of [[0, 1], [0.05, 2], [0.09, 3], [0.13, 4], [0.1999, 5], [0.2, 0]]) assert.equal(withCuts(5, draw).app.visits[4][7], prize);
 });
 
-test('un jeton inconnu, le tirage d’un autre client et un numéro invalide sont refusés', () => {
-  const app = service();
-  let card;
-  for (let n = 1; n <= 5; n++) { card = app.cut(); app.wait(DAY); }
-  const other = app.scan({ contact: '0500000002' });
-  assert.equal(app.request({ action: 'reveal', token: other.token, visitId: card.pendingDraws[0] }).ok, false);
-  assert.equal(app.request({ action: 'card', token: '' }).code, 'CARD_NOT_FOUND');
-  assert.equal(app.scan({ token: 'inconnu' }).code, 'CARD_NOT_FOUND');
-  for (const contact of ['88405840', '22588405840', 'abc', '=1+1']) assert.equal(app.scan({ contact }).code, 'INVALID');
+test('un client ne peut pas gratter la tombola d’un autre', () => {
+  const { app, token } = withCuts(5);
+  const other = app.join({ contact: '0500000002' });
+  assert.equal(app.request({ action: 'reveal', token: other.token, visitId: app.card(token).pendingDraws[0] }).ok, false);
+  assert.equal(app.card('').code, 'CARD_NOT_FOUND');
 });
 
 test('l’API refuse une action inconnue et signale une configuration absente', async () => {

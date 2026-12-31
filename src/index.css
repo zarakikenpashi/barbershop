@@ -194,17 +194,28 @@ input::placeholder, textarea::placeholder { color: #7b7b7b; opacity: 1; }
 .copy-action svg { width: 17px; height: 17px; }
 
 /* Carte de fidélité */
-.stamp-card { padding: 18px; border-radius: 24px; background: radial-gradient(circle at 50% 0%, #2b2208, #12100a 75%); border: 1px solid var(--gold-border); }
-.stamp-card-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 14px; font-size: 15px; }
-.stamp-card-head span { color: var(--gold); font-weight: 700; font-variant-numeric: tabular-nums; }
-.stamp-grid { list-style: none; margin: 0 0 14px; padding: 0; display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
-.stamp { aspect-ratio: 1; display: grid; place-items: center; border-radius: 50%; border: 2px dashed #4a4a4a; color: var(--tertiary); font-size: 16px; font-weight: 650; }
+/* Carte façon portefeuille mobile */
+.flow-content.is-pass { padding-top: calc(clamp(12px, 2.4dvh, 22px) + env(safe-area-inset-top)); }
+.pass { flex-shrink: 0; border-radius: 22px; overflow: hidden; background: #000; border: 1px solid var(--gold-border); box-shadow: 0 18px 44px -18px rgb(224 176 48 / 45%); }
+.pass-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 18px 8px 10px; }
+.pass-head img { height: clamp(40px, 6.4dvh, 54px); }
+.pass-head p { text-align: right; }
+.pass-head span, .pass-fields dt { display: block; color: var(--gold); font-size: 11px; font-weight: 650; }
+.pass-head strong { font-size: 24px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.pass-strip { padding: clamp(12px, 2dvh, 18px) 18px; background: linear-gradient(rgb(0 0 0 / 52%), rgb(0 0 0 / 68%)), url('/banner.jpg') 50% 32% / cover; }
+.pass-fields { display: flex; justify-content: space-between; gap: 16px; margin: 0; padding: clamp(10px, 1.6dvh, 14px) 18px; }
+.pass-fields div { min-width: 0; }
+.pass-fields div:last-child { text-align: right; flex-shrink: 0; }
+.pass-fields dd { margin: 2px 0 0; font-size: 17px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pass-qr { width: fit-content; margin: 0 auto clamp(12px, 2dvh, 18px); padding: 12px 12px 8px; border-radius: 14px; background: #fff; color: #0a0a0a; text-align: center; }
+.pass-qr svg { display: block; width: clamp(112px, 21dvh, 176px); margin: 0 auto; }
+.pass-qr p { margin-top: 6px; font-size: 12px; font-weight: 600; }
+.pass-message { margin-top: clamp(10px, 1.8dvh, 16px); text-align: center; font-size: 15px; line-height: 1.4; }
+.stamp-grid { list-style: none; margin: 0 auto; max-width: min(100%, 34dvh); padding: 0; display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px 10px; }
+.stamp { aspect-ratio: 1; display: grid; place-items: center; border-radius: 50%; border: 1.5px solid rgb(255 255 255 / 55%); background: rgb(0 0 0 / 45%); color: rgb(255 255 255 / 85%); font-size: 15px; font-weight: 650; }
 .stamp svg { width: 48%; height: 48%; }
-.stamp.is-draw { border-color: #7a5f1c; color: #b8963a; }
 .stamp.is-filled { border: 0; background: var(--gold-gradient); color: var(--on-gold); }
 .stamp.is-last { animation: stamp-in 380ms ease-out; box-shadow: 0 0 18px -2px rgb(240 197 82 / 60%); }
-.stamp-card .footnote { display: flex; align-items: center; gap: 7px; }
-.stamp-card .footnote svg { color: var(--gold); flex-shrink: 0; }
 .prize-list { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 8px; }
 .prize-list li { display: flex; justify-content: space-between; gap: 12px; padding: 12px 14px; border-radius: 14px; background: var(--surface); font-size: 14px; }
 .prize-list strong { color: var(--gold-light); letter-spacing: .03em; }
@@ -213,23 +224,34 @@ input::placeholder, textarea::placeholder { color: #7b7b7b; opacity: 1; }
 .card-notice { margin-top: 14px; padding: 12px 14px; border-radius: 14px; background: var(--selection); color: #e6d6a4; font-size: 13.5px; line-height: 1.45; }
 
 /* Espace coiffeur */
-.request-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
-.request { padding: 16px; border-radius: 18px; background: var(--surface); }
-.request-head { display: flex; justify-content: space-between; gap: 12px; font-size: 18px; }
-.request-head span { color: var(--secondary); font-size: 14px; flex-shrink: 0; }
-.request > p { margin: 4px 0 14px; color: var(--secondary); font-size: 14px; }
-.request-actions { display: grid; grid-template-columns: 1fr 2fr; gap: 10px; }
-.request-actions .app-button { min-height: 50px; }
-.request-actions .app-button svg, .prize-form .app-button svg { display: none; }
-.empty-state { padding: 28px 18px; border-radius: 18px; border: 1px dashed #3a3a3a; text-align: center; color: var(--secondary); font-size: 15px; line-height: 1.5; }
-.prize-form { display: grid; gap: 10px; margin: 28px 0 24px; }
+.staff-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 0; }
+.staff-stats div { padding: 14px 16px; border-radius: 16px; background: var(--surface); }
+.staff-stats dt { color: var(--secondary); font-size: 13px; }
+.staff-stats dd { margin: 4px 0 0; font-size: 26px; font-weight: 750; font-variant-numeric: tabular-nums; }
+.staff-search { display: grid; gap: 10px; margin: 26px 0 16px; }
+.staff-search .app-button { min-height: 50px; }
+.client-list { list-style: none; margin: 0 0 16px; padding: 0; display: grid; gap: 8px; }
+.client-list button { width: 100%; display: flex; justify-content: space-between; gap: 12px; padding: 15px 16px; border: 0; border-radius: 14px; background: var(--surface); color: var(--text); text-align: left; }
+.client-list span { color: var(--secondary); flex-shrink: 0; }
+.client-panel { padding: 18px; border-radius: 20px; background: var(--surface); }
+.client-panel .stamp-grid { max-width: 300px; margin: 16px auto 0; }
+.client-panel > p { color: var(--secondary); font-size: 14px; margin-top: 4px; }
+.client-panel h1 { font-size: 24px; font-weight: 750; letter-spacing: -.02em; overflow-wrap: anywhere; }
+.client-prize { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; padding: 8px 8px 8px 16px; border-radius: 14px; background: var(--selection); font-weight: 650; }
+.client-prize button { min-height: 44px; padding: 0 16px; border: 0; border-radius: 11px; background: var(--gold-gradient); color: var(--on-gold); font-weight: 700; }
+.staff-done { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; padding: 13px 16px; border-radius: 14px; background: #13241a; color: var(--success); font-weight: 600; }
+.reopen-qr { width: fit-content; margin: 8px auto 0; padding: 18px; border-radius: 18px; background: #fff; }
+.reopen-qr svg { display: block; width: 220px; }
+.scanner { position: relative; aspect-ratio: 1; border-radius: 24px; overflow: hidden; background: #000; }
+.scanner video { width: 100%; height: 100%; object-fit: cover; }
+.scanner::after { content: ''; position: absolute; inset: 16%; border: 3px solid var(--gold); border-radius: 22px; }
 
 /* Affiche à imprimer */
 .poster-stage { min-height: 100dvh; display: grid; justify-items: center; align-content: start; gap: 20px; padding: 24px; background: #2a2a2a; }
 .poster-form { width: min(100%, 420px); display: grid; gap: 14px; }
 .poster { width: min(100%, 560px); aspect-ratio: 210 / 297; display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: 7% 8%; background: #fff; color: #0a0a0a; text-align: center; container-type: inline-size; }
 .poster > img { width: 78cqw; border-radius: 2cqw; }
-.poster h1 { font-size: 10.5cqw; font-weight: 800; line-height: 1.05; letter-spacing: -.035em; }
+.poster h1 { font-size: 9.6cqw; font-weight: 800; line-height: 1.05; letter-spacing: -.035em; }
 .poster svg { width: 58cqw; height: auto; }
 .poster ol { margin: 0; padding: 0; list-style: none; display: grid; gap: 1.6cqw; font-size: 4.3cqw; line-height: 1.3; }
 @media print {

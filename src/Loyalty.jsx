@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { IoLogoWhatsapp } from "react-icons/io";
-import { IoAlertCircleOutline, IoChevronBack, IoCutOutline, IoGiftOutline, IoQrCodeOutline } from "react-icons/io5";
+import { IoAlertCircleOutline, IoChevronBack, IoCutOutline, IoGiftOutline, IoHourglassOutline, IoQrCodeOutline } from "react-icons/io5";
 import { DEMO_MODE, REWARDS } from "./game.js";
 import { loyaltyRequest } from "./loyaltyApi.js";
 import { Button, Input, ScratchCard, SymbolGrid, WinMessage } from "./ui.jsx";
 
 const TOKEN_KEY = "beaufort-fidelite-v1";
+const POLL_DELAY = 4000;
+const POLL_LIMIT = 15 * 60000;
 
 const loadToken = () => {
   if (DEMO_MODE) return "";
@@ -27,16 +29,6 @@ const forgetCode = () => {
   url.searchParams.delete("c");
   window.history.replaceState(null, "", url);
 };
-
-// Position du téléphone, ou null si le client refuse ou si elle est indisponible.
-const readPosition = () => new Promise((resolve) => {
-  if (DEMO_MODE || !navigator.geolocation) { resolve(null); return; }
-  navigator.geolocation.getCurrentPosition(
-    ({ coords }) => resolve({ latitude: coords.latitude, longitude: coords.longitude, accuracy: coords.accuracy }),
-    () => resolve(null),
-    { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 },
-  );
-});
 
 const plural = (count, word) => `${count} ${word}${count > 1 ? "s" : ""}`;
 
@@ -71,7 +63,7 @@ function Loyalty() {
   const [token, setToken] = useState(loadToken);
   const [code, setCode] = useState(scannedCode);
   const [card, setCard] = useState(null);
-  const [view, setView] = useState("checkin"); // checkin, card, draw, result
+  const [view, setView] = useState("checkin"); // checkin, waiting, card, draw, result
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -96,36 +88,30 @@ function Loyalty() {
     setBusy(false);
   };
 
-  const showCard = (result) => {
+  const showCard = (result, message = "") => {
     storeToken(result.token);
     setToken(result.token);
     setCard(result);
-    setView("card");
+    setNotice(result.today === "refused" ? "Le salon n’a pas validé ta dernière demande. Parle à ton coiffeur, puis scanne à nouveau." : message);
+    setView(result.today === "waiting" ? "waiting" : "card");
   };
 
   const checkIn = (values) => run(async () => {
-    // Le même identifiant est renvoyé tant que la coupe n’est pas confirmée.
+    // Le même identifiant est renvoyé tant que la demande n’est pas enregistrée.
     visitIdRef.current ||= crypto.randomUUID();
     const result = await loyaltyRequest({
-      action: "visit", visitId: visitIdRef.current, code, position: await readPosition(),
+      action: "visit", visitId: visitIdRef.current, code,
       ...(token ? { token } : { nomPrenom: values.fullName.trim(), contact: values.whatsapp.trim(), marketingConsent: Boolean(values.consent) }),
     });
     visitIdRef.current = "";
     setCode("");
     forgetCode();
-    setNotice(!result.added
-      ? "Ta coupe du jour est déjà comptée. Reviens à ta prochaine coupe !"
-      : result.positionConfirmed === false ? "Coupe ajoutée. Ta position n’a pas été confirmée : le salon vérifiera avant de remettre un lot." : "");
-    showCard(result);
+    showCard(result, result.today === "validated" ? "Ta coupe du jour est déjà comptée. Reviens à ta prochaine coupe !" : "");
   });
 
-  const openCard = () => run(async () => {
-    const result = await loyaltyRequest({ action: "card", token });
-    setNotice("");
-    showCard(result);
-  });
+  const openCard = () => run(async () => { showCard(await loyaltyRequest({ action: "card", token })); });
 
-  // Téléphone déjà connu : la coupe s’ajoute toute seule après le scan, sinon la carte s’ouvre.
+  // Téléphone déjà connu : la demande part toute seule après le scan, sinon la carte s’ouvre.
   const openRef = useRef(null);
   useEffect(() => { openRef.current = token ? (code ? checkIn : openCard) : null; });
   useEffect(() => {
@@ -133,6 +119,27 @@ function Loyalty() {
     const timer = setTimeout(() => openRef.current?.(), 0);
     return () => clearTimeout(timer);
   }, []);
+
+  // En attente : la carte s’ouvre seule dès que le coiffeur a répondu.
+  const showCardRef = useRef(null);
+  useEffect(() => { showCardRef.current = showCard; });
+  useEffect(() => {
+    if (view !== "waiting" || DEMO_MODE) return;
+    let stopped = false;
+    let timer;
+    const started = Date.now();
+    const check = async () => {
+      if (document.visibilityState === "visible") {
+        try {
+          const result = await loyaltyRequest({ action: "card", token });
+          if (!stopped && result.today !== "waiting") { showCardRef.current(result); return; }
+        } catch { /* Nouvel essai au prochain passage. */ }
+      }
+      if (!stopped && Date.now() - started < POLL_LIMIT) timer = setTimeout(check, POLL_DELAY);
+    };
+    timer = setTimeout(check, POLL_DELAY);
+    return () => { stopped = true; clearTimeout(timer); };
+  }, [view, token]);
 
   const openDraw = () => {
     setNotice("");
@@ -177,7 +184,7 @@ function Loyalty() {
         <div className="flow-screen">
           <header className="navigation-bar">
             <div className="navigation-row">
-              <button type="button" className="back-button" disabled={view === "checkin" || view === "card" || busy} onClick={() => { setError(""); setView("card"); }}>
+              <button type="button" className="back-button" disabled={!["draw", "result"].includes(view) || busy} onClick={() => { setError(""); setView("card"); }}>
                 <IoChevronBack aria-hidden="true" /><span>Retour</span>
               </button>
               <span className="navigation-logo"><img src="/logo-wide.png" alt="Le Beaufort Barbershop" /></span>
@@ -203,8 +210,8 @@ function Loyalty() {
                   </label>
                 </div>
                 <div className="form-action">
-                  <Button type="submit" disabled={busy}>Ajouter ma coupe</Button>
-                  <p className="footnote">Ton téléphone demandera ta position pour confirmer que tu es au salon. Elle n’est pas enregistrée.</p>
+                  <Button type="submit" disabled={busy}>Faire valider ma coupe</Button>
+                  <p className="footnote">Ton nom et ton numéro servent à tenir ta carte.</p>
                 </div>
               </form>
             )}
@@ -214,15 +221,31 @@ function Loyalty() {
                 <div className="result-heading">
                   <div className="result-symbol" aria-hidden="true"><IoQrCodeOutline /></div>
                   <p className="section-label">Ma carte de fidélité</p>
-                  <h1 className="screen-title">{token && code ? (error ? "Coupe pas encore ajoutée." : "On ajoute ta coupe.") : "Scanne le QR code du salon."}</h1>
+                  <h1 className="screen-title">{token && code ? (error ? "Demande pas encore envoyée." : "On prévient ton coiffeur.") : "Scanne le QR code du salon."}</h1>
                   <p className="screen-description">{token && code ? (error ? "Tu peux réessayer." : "Un instant…") : "Après ta coupe, ouvre l’appareil photo et vise l’affiche du salon."}</p>
                 </div>
                 {token && (
                   <div className="form-action">
-                    {code && <Button onClick={checkIn} disabled={busy}>Ajouter ma coupe</Button>}
+                    {code && <Button onClick={checkIn} disabled={busy}>Faire valider ma coupe</Button>}
                     <button type="button" className="text-button" disabled={busy} onClick={openCard}>Voir ma carte</button>
                   </div>
                 )}
+              </>
+            )}
+
+            {view === "waiting" && card && (
+              <>
+                <div className="result-heading">
+                  <div className="result-symbol" aria-hidden="true"><IoHourglassOutline /></div>
+                  <p className="section-label">Demande envoyée</p>
+                  <h1 className="screen-title">Montre cet écran à ton coiffeur, {card.firstName}.</h1>
+                  <p className="screen-description" role="status">Il valide ta coupe depuis son téléphone, puis ta carte s’ouvre ici toute seule.</p>
+                </div>
+                <div className="form-action">
+                  {DEMO_MODE
+                    ? <Button onClick={() => run(async () => { showCard(await loyaltyRequest({ action: "demo-approve" })); })}>Démo : le coiffeur valide</Button>
+                    : <button type="button" className="text-button" disabled={busy} onClick={openCard}>Vérifier maintenant</button>}
+                </div>
               </>
             )}
 
@@ -244,7 +267,7 @@ function Loyalty() {
                 )}
                 <div className="form-action">
                   {card.pendingDraws.length > 0 && <Button onClick={openDraw}>Gratter ma carte</Button>}
-                  {DEMO_MODE && !card.pendingDraws.length && <Button onClick={() => checkIn({})}>Démo : simuler la coupe suivante</Button>}
+                  {DEMO_MODE && !card.pendingDraws.length && <Button onClick={() => checkIn({})}>Démo : scanner à la coupe suivante</Button>}
                 </div>
               </>
             )}

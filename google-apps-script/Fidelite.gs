@@ -8,12 +8,14 @@ const TIMEZONE = 'Africa/Abidjan';
 const CARD_SIZE = 10; // cases sur une carte
 const VISITS_BEFORE_DRAW = 4; // coupes à valider avant la tombola : elle s’ouvre à la suivante
 const WIN_RATE = 0.2; // une chance sur cinq, comme le jeu
-const SALON_RADIUS = 150; // mètres autour du salon
-const MAX_ACCURACY = 200; // au-delà, la position est trop imprécise pour confirmer la visite
+const MIN_STAFF_CODE = 8; // caractères : un code plus court est ignoré
 
 const PRIZES = ['Aucun lot', 'Coupe gratuite', '30% de réduction', 'Pigmentation offerte', '20% de réduction', '10% de réduction'];
 const CLIENT_HEADERS = ['Inscrit le', 'Nom', 'WhatsApp', 'Tampons', 'Carte n°', 'Coupes au total', 'Dernière coupe', 'Jeton', 'Offres WhatsApp', 'Accord offres le'];
-const VISIT_HEADERS = ['Date', 'Nom', 'WhatsApp', 'Tampon', 'Carte n°', 'Visite', 'Tombola', 'Lot ID', 'Lot', 'Code', 'Gratté le', 'Code utilisé le', 'Position'];
+const VISIT_HEADERS = ['Date', 'Nom', 'WhatsApp', 'Tampon', 'Carte n°', 'Visite', 'Tombola', 'Lot ID', 'Lot', 'Code', 'Gratté le', 'Code utilisé le', 'Statut', 'Coiffeur', 'Lot remis par'];
+const WAITING = 'En attente';
+const VALIDATED = 'Validée';
+const REFUSED = 'Refusée';
 
 function onOpen() {
   SpreadsheetApp.getUi().createMenu('Fidélité Beaufort')
@@ -32,9 +34,12 @@ function setupFidelite() {
   });
   if (!book.getSheetByName(SETTINGS_SHEET)) {
     const settings = book.insertSheet(SETTINGS_SHEET);
-    settings.getRange('A1:B2').setNumberFormat('@').setValues([
+    settings.getRange('A:B').setNumberFormat('@');
+    settings.getRange('A1:B4').setValues([
       ['Code du QR imprimé', Utilities.getUuid().replace(/-/g, '').slice(0, 10)],
-      ['Position du salon (latitude, longitude)', ''],
+      ['', ''],
+      ['Coiffeur (une ligne chacun)', 'Code secret (8 caractères ou plus)'],
+      ['Salon', Utilities.getUuid().replace(/-/g, '').slice(0, 10)],
     ]);
     settings.autoResizeColumns(1, 2);
   }
@@ -45,28 +50,18 @@ function dayKey(date) {
   return Utilities.formatDate(date, TIMEZONE, 'yyyy-MM-dd');
 }
 
-function readSettings() {
-  const values = openSheet(SETTINGS_SHEET).getRange(1, 2, 2, 1).getValues();
-  const position = String(values[1][0]).match(/^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/);
-  return {
-    printCode: String(values[0][0]).trim(),
-    position: position ? { latitude: Number(position[1]), longitude: Number(position[2]) } : null,
-  };
+function printCode() {
+  return String(openSheet(SETTINGS_SHEET).getRange(1, 2).getValue()).trim();
 }
 
-function distanceInMeters(a, b) {
-  const radians = Math.PI / 180;
-  const x = (b.longitude - a.longitude) * radians * Math.cos((a.latitude + b.latitude) / 2 * radians);
-  const y = (b.latitude - a.latitude) * radians;
-  return Math.sqrt(x * x + y * y) * 6371000;
-}
-
-// Seul le résultat est noté dans la feuille, jamais la position du client.
-function checkPosition(salon, position) {
-  if (!salon) return 'Salon non réglé';
-  if (!position || ![position.latitude, position.longitude, position.accuracy].every(Number.isFinite)) return 'Non partagée';
-  if (distanceInMeters(salon, position) - position.accuracy > SALON_RADIUS) return 'Loin';
-  return position.accuracy > MAX_ACCURACY ? 'Imprécise' : 'Confirmée';
+// Nom du coiffeur à qui appartient ce code, ou '' si le code est inconnu.
+function staffName(code) {
+  const sheet = openSheet(SETTINGS_SHEET);
+  const given = String(code || '').trim();
+  if (given.length < MIN_STAFF_CODE || sheet.getLastRow() < 4) return '';
+  const match = sheet.getRange(4, 1, sheet.getLastRow() - 3, 2).getValues()
+    .find(function (row) { return String(row[1]).trim() === given; });
+  return match ? String(match[0]).trim() || 'Salon' : '';
 }
 
 function jsonResult(value) {
@@ -82,7 +77,7 @@ function doGet() {
   try {
     openSheet(CLIENTS_SHEET);
     openSheet(VISITS_SHEET);
-    if (!readSettings().printCode) throw new Error('Code du QR imprimé manquant.');
+    if (!printCode()) throw new Error('Code du QR imprimé manquant.');
     return jsonResult({ ok: true, revision: 'fidelite-v1' });
   } catch {
     return refuse('SETUP_REQUIRED', 'La carte de fidélité n’est pas encore configurée. Merci de prévenir le salon.');
@@ -116,8 +111,17 @@ function normalizePhone(value) {
   return /^[1-9]\d{9,14}$/.test(digits) ? digits : '';
 }
 
+function isToday(row) {
+  return dayKey(new Date(row[0])) === dayKey(new Date());
+}
+
+function visitsOf(client, visits) {
+  return visits.filter(function (row) { return String(row[2]) === String(client[2]); });
+}
+
 function cardResult(client, visits, extra) {
-  const mine = visits.filter(function (row) { return String(row[2]) === String(client[2]); });
+  const mine = visitsOf(client, visits);
+  const today = mine.filter(isToday).pop();
   return jsonResult(Object.assign({
     ok: true,
     token: client[7],
@@ -126,6 +130,8 @@ function cardResult(client, visits, extra) {
     cardNumber: Number(client[4]),
     cardSize: CARD_SIZE,
     visitsBeforeDraw: VISITS_BEFORE_DRAW,
+    // Coupe du jour : waiting, validated, refused ou null.
+    today: today ? { [WAITING]: 'waiting', [VALIDATED]: 'validated', [REFUSED]: 'refused' }[today[12]] : null,
     // Tombolas gagnées par une coupe mais pas encore grattées.
     pendingDraws: mine.filter(function (row) { return row[6] === 'Oui' && !row[10]; }).map(function (row) { return row[5]; }),
     prizes: mine.filter(function (row) { return Number(row[7]) > 0 && row[10] && !row[11]; })
@@ -141,6 +147,7 @@ function newPrizeCode(visits) {
   return code;
 }
 
+// Le client a scanné : la coupe attend la validation du coiffeur, sans tampon ni tombola.
 function addVisit(data) {
   if (!/^[a-f0-9-]{36}$/i.test(String(data.visitId || ''))) return refuse('INVALID', 'Demande invalide.');
   const clientsSheet = openSheet(CLIENTS_SHEET);
@@ -163,45 +170,107 @@ function addVisit(data) {
 
   // Une demande répétée après une coupure réseau ne compte pas deux fois.
   const repeated = visits.find(function (row) { return row[5] === data.visitId; });
-  if (repeated && index !== -1 && String(repeated[2]) === phone) return cardResult(clients[index], visits, { added: true, positionConfirmed: repeated[12] === 'Confirmée' });
+  if (repeated && index !== -1 && String(repeated[2]) === phone) return cardResult(clients[index], visits);
   if (repeated) return refuse('INVALID', 'Demande invalide.');
-  const settings = readSettings();
-  if (!settings.printCode || data.code !== settings.printCode) return refuse('WRONG_QR', 'Ce QR code n’est plus valable. Scanne celui affiché au salon.');
-
-  if (index !== -1 && clients[index][6] && dayKey(new Date(clients[index][6])) === dayKey(now)) {
-    return cardResult(clients[index], visits, { added: false });
-  }
-  const position = checkPosition(settings.position, data.position);
-  if (position === 'Loin') return refuse('TOO_FAR', 'Tu sembles loin du salon. Réessaie sur place, juste après ta coupe.');
+  const expected = printCode();
+  if (!expected || data.code !== expected) return refuse('WRONG_QR', 'Ce QR code n’est plus valable. Scanne celui affiché au salon.');
 
   if (index === -1) {
     const name = String(data.nomPrenom || '').trim().replace(/\s+/g, ' ');
     if (name.length < 2 || name.length > 80) return refuse('INVALID', 'Saisis ton nom.');
     const consent = data.marketingConsent === true;
-    clients.push([now, safeText(name), phone, 0, 1, 0, '', Utilities.getUuid(), consent ? 'Oui' : 'Non', consent ? now : '']);
+    const client = [now, safeText(name), phone, 0, 1, 0, '', Utilities.getUuid(), consent ? 'Oui' : 'Non', consent ? now : ''];
+    clientsSheet.appendRow(client);
+    clients.push(client);
     index = clients.length - 1;
   }
 
   const client = clients[index];
-  // Une carte pleine laisse place à une nouvelle à la coupe suivante.
-  if (Number(client[3]) >= CARD_SIZE) {
-    client[3] = 0;
-    client[4] = Number(client[4]) + 1;
-  }
-  client[3] = Number(client[3]) + 1;
-  client[5] = Number(client[5]) + 1;
-  client[6] = now;
-
-  const hasDraw = client[3] > VISITS_BEFORE_DRAW;
-  // Le lot est tiré ici, une seule fois : gratter ne fait que le révéler.
-  const draw = hasDraw ? Math.random() : 1;
-  const prizeId = draw < WIN_RATE ? Math.floor(draw / WIN_RATE * (PRIZES.length - 1)) + 1 : 0;
-  const visit = [now, client[1], phone, client[3], client[4], data.visitId, hasDraw ? 'Oui' : 'Non',
-    hasDraw ? prizeId : '', hasDraw ? PRIZES[prizeId] : '', prizeId ? newPrizeCode(visits) : '', '', '', position];
+  // Une seule coupe par jour, sauf si la demande précédente a été refusée.
+  if (visitsOf(client, visits).some(function (row) { return isToday(row) && row[12] !== REFUSED; })) return cardResult(client, visits);
+  const visit = [now, client[1], phone, '', '', data.visitId, '', '', '', '', '', '', WAITING, '', ''];
   visitsSheet.appendRow(visit);
-  clientsSheet.getRange(index + 2, 1, 1, CLIENT_HEADERS.length).setValues([client]);
   visits.push(visit);
-  return cardResult(client, visits, { added: true, positionConfirmed: position === 'Confirmée' });
+  return cardResult(client, visits);
+}
+
+function staffResult(name, clients, visits) {
+  return jsonResult({
+    ok: true,
+    staff: name,
+    waiting: visits.filter(function (row) { return row[12] === WAITING && isToday(row); }).map(function (row) {
+      const client = clients.find(function (item) { return String(item[2]) === String(row[2]); });
+      const stamps = client ? Number(client[3]) : 0;
+      return {
+        visitId: row[5],
+        name: String(row[1]).replace(/^'/, ''),
+        phoneEnd: String(row[2]).slice(-4),
+        time: Utilities.formatDate(new Date(row[0]), TIMEZONE, 'HH:mm'),
+        nextStamp: stamps >= CARD_SIZE ? 1 : stamps + 1,
+        cardSize: CARD_SIZE,
+      };
+    }),
+  });
+}
+
+// Le coiffeur valide ou refuse. Le tampon et le tirage n’existent qu’à partir d’ici.
+function decideVisit(data, name) {
+  const clientsSheet = openSheet(CLIENTS_SHEET);
+  const visitsSheet = openSheet(VISITS_SHEET);
+  const clients = readRows(clientsSheet, CLIENT_HEADERS.length);
+  const visits = readRows(visitsSheet, VISIT_HEADERS.length);
+  const index = visits.findIndex(function (row) { return row[5] === data.visitId; });
+  // Déjà traitée, par un collègue ou un double appui : on renvoie seulement la liste à jour.
+  if (index === -1 || visits[index][12] !== WAITING || !isToday(visits[index])) return staffResult(name, clients, visits);
+
+  const visit = visits[index];
+  if (data.approve === true) {
+    const clientIndex = clients.findIndex(function (row) { return String(row[2]) === String(visit[2]); });
+    if (clientIndex === -1) return refuse('INVALID', 'Client introuvable.');
+    const client = clients[clientIndex];
+    // Une carte pleine laisse place à une nouvelle à la coupe suivante.
+    if (Number(client[3]) >= CARD_SIZE) {
+      client[3] = 0;
+      client[4] = Number(client[4]) + 1;
+    }
+    client[3] = Number(client[3]) + 1;
+    client[5] = Number(client[5]) + 1;
+    client[6] = new Date();
+    const hasDraw = client[3] > VISITS_BEFORE_DRAW;
+    // Le lot est tiré ici, une seule fois : gratter ne fait que le révéler.
+    const draw = hasDraw ? Math.random() : 1;
+    const prizeId = draw < WIN_RATE ? Math.floor(draw / WIN_RATE * (PRIZES.length - 1)) + 1 : 0;
+    visit[3] = client[3];
+    visit[4] = client[4];
+    visit[6] = hasDraw ? 'Oui' : 'Non';
+    visit[7] = hasDraw ? prizeId : '';
+    visit[8] = hasDraw ? PRIZES[prizeId] : '';
+    visit[9] = prizeId ? newPrizeCode(visits) : '';
+    visit[12] = VALIDATED;
+    clientsSheet.getRange(clientIndex + 2, 1, 1, CLIENT_HEADERS.length).setValues([client]);
+  } else {
+    visit[12] = REFUSED;
+  }
+  visit[13] = safeText(name);
+  visitsSheet.getRange(index + 2, 1, 1, VISIT_HEADERS.length).setValues([visit]);
+  return staffResult(name, clients, visits);
+}
+
+function handleStaff(data) {
+  const name = staffName(data.staffCode);
+  if (!name) return refuse('WRONG_STAFF_CODE', 'Code incorrect. Demande-le au responsable du salon.');
+  if (data.action === 'decide') return decideVisit(data, name);
+  if (data.action === 'prize') {
+    const match = findPrize(String(data.code || '').trim().toUpperCase());
+    if (!match) return refuse('INVALID', 'Code invalide ou carte pas encore grattée.');
+    if (match.values[11]) return refuse('INVALID', 'Ce code a déjà été utilisé.');
+    if (data.confirm === true) {
+      match.sheet.getRange(match.number, 12).setValue(new Date());
+      match.sheet.getRange(match.number, 15).setValue(safeText(name));
+    }
+    return jsonResult({ ok: true, prize: match.values[8], name: String(match.values[1]).replace(/^'/, ''), phoneEnd: String(match.values[2]).slice(-4), used: data.confirm === true });
+  }
+  return staffResult(name, readRows(openSheet(CLIENTS_SHEET), CLIENT_HEADERS.length), readRows(openSheet(VISITS_SHEET), VISIT_HEADERS.length));
 }
 
 function readCard(data) {
@@ -229,9 +298,12 @@ function doPost(event) {
   try {
     const data = JSON.parse(event.postData.contents);
     if (data.action === 'card') return readCard(data);
-    if (data.action !== 'visit' && data.action !== 'reveal') return refuse('INVALID', 'Demande invalide.');
+    if (data.action === 'staff') return handleStaff(data);
+    if (['visit', 'reveal', 'decide', 'prize'].indexOf(data.action) === -1) return refuse('INVALID', 'Demande invalide.');
     lock.waitLock(30000);
-    return data.action === 'visit' ? addVisit(data) : revealDraw(data);
+    if (data.action === 'visit') return addVisit(data);
+    if (data.action === 'reveal') return revealDraw(data);
+    return handleStaff(data);
   } catch (error) {
     console.error(error);
     return refuse('ERROR', 'Enregistrement impossible. Réessaie dans un instant ou signale-le au salon.');
@@ -244,17 +316,7 @@ function findPrize(code) {
   const sheet = openSheet(VISITS_SHEET);
   const rows = readRows(sheet, VISIT_HEADERS.length);
   const index = rows.findIndex(function (row) { return row[9] === code && row[10]; });
-  return index === -1 ? null : { sheet: sheet, number: index + 2, values: rows[index], rows: rows };
-}
-
-// Résumé des coupes de la carte gagnante, à contrôler avant de remettre le lot.
-function visitSummary(match) {
-  const card = match.rows.filter(function (row) {
-    return String(row[2]) === String(match.values[2]) && row[4] === match.values[4] && Number(row[3]) <= Number(match.values[3]);
-  });
-  const doubtful = card.filter(function (row) { return row[12] !== 'Confirmée'; });
-  return card.length + ' coupes enregistrées, dont ' + doubtful.length + ' sans position confirmée'
-    + (doubtful.length ? ' : ' + doubtful.map(function (row) { return Utilities.formatDate(new Date(row[0]), TIMEZONE, 'dd/MM/yyyy'); }).join(', ') : '') + '.';
+  return index === -1 ? null : { sheet: sheet, number: index + 2, values: rows[index] };
 }
 
 function consumePrizeCode(code) {
@@ -277,6 +339,6 @@ function redeemPrizeCode() {
   const match = findPrize(code);
   if (!match) { ui.alert('Code invalide ou carte pas encore grattée.'); return; }
   if (match.values[11]) { ui.alert('Ce code a déjà été utilisé.'); return; }
-  const decision = ui.alert('Code valide : ' + match.values[8], 'Client : ' + match.values[1] + '\nWhatsApp : ' + match.values[2] + '\n' + visitSummary(match) + '\n\nUtiliser ce code maintenant ?', ui.ButtonSet.YES_NO);
+  const decision = ui.alert('Code valide : ' + match.values[8], 'Client : ' + match.values[1] + '\nWhatsApp : ' + match.values[2] + '\nUtiliser ce code maintenant ?', ui.ButtonSet.YES_NO);
   if (decision === ui.Button.YES) ui.alert(consumePrizeCode(code));
 }

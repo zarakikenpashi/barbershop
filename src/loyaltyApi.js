@@ -13,7 +13,7 @@ export async function loyaltyRequest(payload) {
     });
     result = await response.json();
   } catch {
-    throw new Error("Impossible de joindre le salon. Réessaie : ta coupe ne sera pas comptée deux fois.");
+    throw new Error("Impossible de joindre le salon. Réessaie : rien ne sera compté deux fois.");
   }
   if (!result.ok) throw Object.assign(new Error(result.message || "Réessaie dans un instant."), { code: result.code });
   return result;

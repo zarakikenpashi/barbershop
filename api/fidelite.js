@@ -5,7 +5,7 @@ export async function forwardLoyalty(data, webhookUrl, request = fetch) {
   if (!webhookUrl || !/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec$/.test(webhookUrl)) {
     throw new ParticipationServiceError('WEBHOOK_MISSING', 'La carte de fidélité n’est pas encore configurée. Merci de prévenir le salon.');
   }
-  if (!data || !['visit', 'card', 'reveal'].includes(data.action)) throw new Error('Requête invalide.');
+  if (!data || !['visit', 'card', 'reveal', 'staff', 'decide', 'prize'].includes(data.action)) throw new Error('Requête invalide.');
   return readScriptResponse(await request(webhookUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain;charset=UTF-8' },

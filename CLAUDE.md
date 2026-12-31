@@ -29,6 +29,10 @@ A returning player always sees the welcome screen immediately. The last particip
 
 A "charge" meter and step names in the header show progress toward the scratch card.
 
+### Loyalty card (`/fidelite`)
+
+Separate page, chosen by path in `src/main.jsx` (rewrites in `vercel.json`); the game at `/` is independent. `src/Loyalty.jsx` is the customer card (10 stamps, scratch-card raffle from the 5th), `src/LoyaltyScreen.jsx` (`/fidelite/ecran`) is the salon tablet, whose QR code changes every minute. The code is an HMAC computed in both `src/screenCode.js` and `google-apps-script/Fidelite.gs`: keep them identical. API: `api/fidelite.js` → `LOYALTY_WEBHOOK_URL`. `?demo=1|win|lose` works on both pages. Setup: `google-apps-script/INSTALLATION-FIDELITE.md`. Components shared with the game are in `src/ui.jsx` and `src/game.js`.
+
 ### Demo mode
 
 Open the app with `?demo=1` (alternates win/lose), `?demo=win` or `?demo=lose`. `demoRequest` in `App.jsx` replaces the API: no network call, nothing stored, a "Mode démo" badge is shown. Use it to test the game on a Vercel preview, which has no `WEBHOOK_URL`.

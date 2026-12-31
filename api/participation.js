@@ -24,7 +24,7 @@ export function participationFailure(error) {
   return { ok: false, code: 'SERVICE_UNAVAILABLE', message: 'Enregistrement impossible. Réessaie dans un instant. Si le problème persiste, signale-le au salon.' };
 }
 
-async function readScriptResponse(response) {
+export async function readScriptResponse(response) {
   if (!response.ok) throw new ParticipationServiceError('GOOGLE_ACCESS', 'Le service de participation est inaccessible. Merci de prévenir le salon.');
   let result;
   try { result = await response.json(); } catch {

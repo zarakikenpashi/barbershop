@@ -1,0 +1,6 @@
+{
+  "rewrites": [
+    { "source": "/fidelite", "destination": "/index.html" },
+    { "source": "/fidelite/ecran", "destination": "/index.html" }
+  ]
+}

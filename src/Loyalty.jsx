@@ -28,6 +28,16 @@ const forgetCode = () => {
   window.history.replaceState(null, "", url);
 };
 
+// Position du téléphone, ou null si le client refuse ou si elle est indisponible.
+const readPosition = () => new Promise((resolve) => {
+  if (DEMO_MODE || !navigator.geolocation) { resolve(null); return; }
+  navigator.geolocation.getCurrentPosition(
+    ({ coords }) => resolve({ latitude: coords.latitude, longitude: coords.longitude, accuracy: coords.accuracy }),
+    () => resolve(null),
+    { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 },
+  );
+});
+
 const plural = (count, word) => `${count} ${word}${count > 1 ? "s" : ""}`;
 
 function cardMessage(card) {
@@ -62,7 +72,7 @@ function Loyalty() {
   const [code, setCode] = useState(scannedCode);
   const [card, setCard] = useState(null);
   const [view, setView] = useState("checkin"); // checkin, card, draw, result
-  const [alreadyToday, setAlreadyToday] = useState(false);
+  const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [draw, setDraw] = useState(null); // { visitId, reward, code }
@@ -79,7 +89,7 @@ function Loyalty() {
     setError("");
     try { await task(); } catch (failure) {
       if (failure.code === "CARD_NOT_FOUND") { storeToken(""); setToken(""); setCard(null); setView("checkin"); }
-      if (failure.code === "EXPIRED_CODE") { setCode(""); forgetCode(); }
+      if (failure.code === "WRONG_QR") { setCode(""); forgetCode(); }
       setError(failure.message);
     }
     busyRef.current = false;
@@ -97,19 +107,21 @@ function Loyalty() {
     // Le même identifiant est renvoyé tant que la coupe n’est pas confirmée.
     visitIdRef.current ||= crypto.randomUUID();
     const result = await loyaltyRequest({
-      action: "visit", visitId: visitIdRef.current, code,
+      action: "visit", visitId: visitIdRef.current, code, position: await readPosition(),
       ...(token ? { token } : { nomPrenom: values.fullName.trim(), contact: values.whatsapp.trim(), marketingConsent: Boolean(values.consent) }),
     });
     visitIdRef.current = "";
     setCode("");
     forgetCode();
-    setAlreadyToday(!result.added);
+    setNotice(!result.added
+      ? "Ta coupe du jour est déjà comptée. Reviens à ta prochaine coupe !"
+      : result.positionConfirmed === false ? "Coupe ajoutée. Ta position n’a pas été confirmée : le salon vérifiera avant de remettre un lot." : "");
     showCard(result);
   });
 
   const openCard = () => run(async () => {
     const result = await loyaltyRequest({ action: "card", token });
-    setAlreadyToday(false);
+    setNotice("");
     showCard(result);
   });
 
@@ -123,6 +135,7 @@ function Loyalty() {
   }, []);
 
   const openDraw = () => {
+    setNotice("");
     revealRef.current = null;
     setDraw({ visitId: card.pendingDraws[0] });
     setDrawFailed(false);
@@ -191,7 +204,7 @@ function Loyalty() {
                 </div>
                 <div className="form-action">
                   <Button type="submit" disabled={busy}>Ajouter ma coupe</Button>
-                  <p className="footnote">Ton nom et ton numéro servent à tenir ta carte.</p>
+                  <p className="footnote">Ton téléphone demandera ta position pour confirmer que tu es au salon. Elle n’est pas enregistrée.</p>
                 </div>
               </form>
             )}
@@ -201,8 +214,8 @@ function Loyalty() {
                 <div className="result-heading">
                   <div className="result-symbol" aria-hidden="true"><IoQrCodeOutline /></div>
                   <p className="section-label">Ma carte de fidélité</p>
-                  <h1 className="screen-title">{token && code ? "On ajoute ta coupe." : "Scanne le QR code du salon."}</h1>
-                  <p className="screen-description">{token && code ? "Un instant…" : "Après ta coupe, ouvre l’appareil photo et vise l’écran affiché au salon."}</p>
+                  <h1 className="screen-title">{token && code ? (error ? "Coupe pas encore ajoutée." : "On ajoute ta coupe.") : "Scanne le QR code du salon."}</h1>
+                  <p className="screen-description">{token && code ? (error ? "Tu peux réessayer." : "Un instant…") : "Après ta coupe, ouvre l’appareil photo et vise l’affiche du salon."}</p>
                 </div>
                 {token && (
                   <div className="form-action">
@@ -216,11 +229,12 @@ function Loyalty() {
             {view === "card" && card && (
               <>
                 <div className="screen-heading">
-                  <p className="section-label">{alreadyToday ? "Ta coupe du jour est déjà comptée" : "Ma carte de fidélité"}</p>
+                  <p className="section-label">Ma carte de fidélité</p>
                   <h1 className="screen-title">{card.pendingDraws.length ? "À toi de jouer" : "Ta carte"}, {card.firstName}.</h1>
                   <p className="screen-description">{cardMessage(card)}</p>
                 </div>
                 <StampCard card={card} />
+                {notice && <p className="card-notice" role="status">{notice}</p>}
                 {card.prizes.length > 0 && (
                   <ul className="prize-list" aria-label="Mes lots à utiliser">
                     {card.prizes.map((prize) => (

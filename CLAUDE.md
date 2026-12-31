@@ -31,7 +31,7 @@ A "charge" meter and step names in the header show progress toward the scratch c
 
 ### Loyalty card (`/fidelite`)
 
-Separate page, chosen by path in `src/main.jsx` (rewrites in `vercel.json`); the game at `/` is independent. `src/Loyalty.jsx` is the customer card (10 stamps, scratch-card raffle from the 5th), `src/LoyaltyScreen.jsx` (`/fidelite/ecran`) is the salon tablet, whose QR code changes every minute. The code is an HMAC computed in both `src/screenCode.js` and `google-apps-script/Fidelite.gs`: keep them identical. API: `api/fidelite.js` → `LOYALTY_WEBHOOK_URL`. `?demo=1|win|lose` works on both pages. Setup: `google-apps-script/INSTALLATION-FIDELITE.md`. Components shared with the game are in `src/ui.jsx` and `src/game.js`.
+Separate page, chosen by path in `src/main.jsx` (rewrites in `vercel.json`); the game at `/` is independent. `src/Loyalty.jsx` is the customer card (10 stamps, scratch-card raffle from the 5th), `src/LoyaltyPoster.jsx` (`/fidelite/affiche`) prints the A4 poster whose fixed QR code opens `/fidelite?c=<code>`. The script (`google-apps-script/Fidelite.gs`) allows one stamp per number per day and checks the phone position: far away is refused, missing or imprecise is accepted but flagged for a check when a prize is handed over. The position itself is never stored. API: `api/fidelite.js` → `LOYALTY_WEBHOOK_URL`. `?demo=1|win|lose` works on both pages. Setup: `google-apps-script/INSTALLATION-FIDELITE.md`. Components shared with the game are in `src/ui.jsx` and `src/game.js`.
 
 ### Demo mode
 

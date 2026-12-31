@@ -13,6 +13,7 @@ export async function demoLoyaltyRequest(payload) {
     state.stamps++;
     if (state.stamps > state.visitsBeforeDraw) state.pendingDraws = [...state.pendingDraws, payload.visitId];
     extra.added = true;
+    extra.positionConfirmed = true;
   }
   if (payload.action === "reveal") {
     const isWin = DEMO_MODE === "win" || (DEMO_MODE !== "lose" && draws % 2 === 0);
@@ -23,6 +24,5 @@ export async function demoLoyaltyRequest(payload) {
     state.pendingDraws = state.pendingDraws.filter((id) => id !== payload.visitId);
     if (isWin) state.prizes = [...state.prizes, { rewardId: extra.rewardId, code: extra.codePromo }];
   }
-  if (payload.action === "screen") return { ok: true };
   return { ok: true, ...state, ...extra };
 }

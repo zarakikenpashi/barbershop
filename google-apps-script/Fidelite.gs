@@ -1,18 +1,19 @@
 // Carte de fidélité et tombola. À installer dans un Google Sheets distinct de celui du jeu (voir INSTALLATION-FIDELITE.md).
 const CLIENTS_SHEET = 'Clients fidélité';
 const VISITS_SHEET = 'Visites';
-const SCREEN_SHEET = 'Écran du salon';
+const SETTINGS_SHEET = 'Réglages';
 const TIMEZONE = 'Africa/Abidjan';
 
 // Règles faciles à changer.
 const CARD_SIZE = 10; // cases sur une carte
 const VISITS_BEFORE_DRAW = 4; // coupes à valider avant la tombola : elle s’ouvre à la suivante
 const WIN_RATE = 0.2; // une chance sur cinq, comme le jeu
-const CODE_MINUTES = 10; // durée d’un QR code scanné : laisse le temps de s’inscrire
+const SALON_RADIUS = 150; // mètres autour du salon
+const MAX_ACCURACY = 200; // au-delà, la position est trop imprécise pour confirmer la visite
 
 const PRIZES = ['Aucun lot', 'Coupe gratuite', '30% de réduction', 'Pigmentation offerte', '20% de réduction', '10% de réduction'];
 const CLIENT_HEADERS = ['Inscrit le', 'Nom', 'WhatsApp', 'Tampons', 'Carte n°', 'Coupes au total', 'Dernière coupe', 'Jeton', 'Offres WhatsApp', 'Accord offres le'];
-const VISIT_HEADERS = ['Date', 'Nom', 'WhatsApp', 'Tampon', 'Carte n°', 'Visite', 'Tombola', 'Lot ID', 'Lot', 'Code', 'Gratté le', 'Code utilisé le'];
+const VISIT_HEADERS = ['Date', 'Nom', 'WhatsApp', 'Tampon', 'Carte n°', 'Visite', 'Tombola', 'Lot ID', 'Lot', 'Code', 'Gratté le', 'Code utilisé le', 'Position'];
 
 function onOpen() {
   SpreadsheetApp.getUi().createMenu('Fidélité Beaufort')
@@ -23,19 +24,20 @@ function setupFidelite() {
   const book = SpreadsheetApp.getActiveSpreadsheet();
   const props = PropertiesService.getScriptProperties();
   props.setProperty('SPREADSHEET_ID', book.getId());
-  if (!props.getProperty('SCREEN_KEY')) props.setProperty('SCREEN_KEY', Utilities.getUuid().replace(/-/g, '').slice(0, 12).toUpperCase() + Utilities.getUuid().replace(/-/g, '').slice(0, 8).toUpperCase());
   [[CLIENTS_SHEET, CLIENT_HEADERS], [VISITS_SHEET, VISIT_HEADERS]].forEach(function (item) {
     const sheet = book.getSheetByName(item[0]) || book.insertSheet(item[0]);
     sheet.getRange(1, 1, 1, item[1].length).setValues([item[1]]).setBackground('#ffcc00').setFontWeight('bold');
     sheet.setFrozenRows(1);
     sheet.getRange('C:C').setNumberFormat('@');
   });
-  const screen = book.getSheetByName(SCREEN_SHEET) || book.insertSheet(SCREEN_SHEET);
-  screen.getRange('A1:B2').setNumberFormat('@').setValues([
-    ['Clé de l’écran (à garder secrète)', props.getProperty('SCREEN_KEY').replace(/(.{4})(?=.)/g, '$1-')],
-    ['À saisir une seule fois sur la tablette', 'adresse du site + /fidelite/ecran'],
-  ]);
-  screen.autoResizeColumns(1, 2);
+  if (!book.getSheetByName(SETTINGS_SHEET)) {
+    const settings = book.insertSheet(SETTINGS_SHEET);
+    settings.getRange('A1:B2').setNumberFormat('@').setValues([
+      ['Code du QR imprimé', Utilities.getUuid().replace(/-/g, '').slice(0, 10)],
+      ['Position du salon (latitude, longitude)', ''],
+    ]);
+    settings.autoResizeColumns(1, 2);
+  }
   onOpen();
 }
 
@@ -43,21 +45,28 @@ function dayKey(date) {
   return Utilities.formatDate(date, TIMEZONE, 'yyyy-MM-dd');
 }
 
-// Le QR code de l’écran contient un code calculé à partir de la clé et de la minute. Même calcul dans src/screenCode.js.
-function screenCode(minute) {
-  const key = PropertiesService.getScriptProperties().getProperty('SCREEN_KEY');
-  if (!key) throw new Error('Exécuter setupFidelite avant le déploiement.');
-  return Utilities.computeHmacSha256Signature(String(minute), key).slice(0, 6)
-    .map(function (byte) { return ((byte + 256) % 256).toString(16).padStart(2, '0'); }).join('');
+function readSettings() {
+  const values = openSheet(SETTINGS_SHEET).getRange(1, 2, 2, 1).getValues();
+  const position = String(values[1][0]).match(/^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/);
+  return {
+    printCode: String(values[0][0]).trim(),
+    position: position ? { latitude: Number(position[1]), longitude: Number(position[2]) } : null,
+  };
 }
 
-function isFreshCode(code) {
-  const minute = Math.floor(Date.now() / 60000);
-  // Une minute d’avance tolérée si l’horloge de l’écran est décalée.
-  for (let age = -1; age <= CODE_MINUTES; age++) {
-    if (screenCode(minute - age) === code) return true;
-  }
-  return false;
+function distanceInMeters(a, b) {
+  const radians = Math.PI / 180;
+  const x = (b.longitude - a.longitude) * radians * Math.cos((a.latitude + b.latitude) / 2 * radians);
+  const y = (b.latitude - a.latitude) * radians;
+  return Math.sqrt(x * x + y * y) * 6371000;
+}
+
+// Seul le résultat est noté dans la feuille, jamais la position du client.
+function checkPosition(salon, position) {
+  if (!salon) return 'Salon non réglé';
+  if (!position || ![position.latitude, position.longitude, position.accuracy].every(Number.isFinite)) return 'Non partagée';
+  if (distanceInMeters(salon, position) - position.accuracy > SALON_RADIUS) return 'Loin';
+  return position.accuracy > MAX_ACCURACY ? 'Imprécise' : 'Confirmée';
 }
 
 function jsonResult(value) {
@@ -73,7 +82,7 @@ function doGet() {
   try {
     openSheet(CLIENTS_SHEET);
     openSheet(VISITS_SHEET);
-    screenCode(0);
+    if (!readSettings().printCode) throw new Error('Code du QR imprimé manquant.');
     return jsonResult({ ok: true, revision: 'fidelite-v1' });
   } catch {
     return refuse('SETUP_REQUIRED', 'La carte de fidélité n’est pas encore configurée. Merci de prévenir le salon.');
@@ -154,9 +163,16 @@ function addVisit(data) {
 
   // Une demande répétée après une coupure réseau ne compte pas deux fois.
   const repeated = visits.find(function (row) { return row[5] === data.visitId; });
-  if (repeated && index !== -1 && String(repeated[2]) === phone) return cardResult(clients[index], visits, { added: true });
+  if (repeated && index !== -1 && String(repeated[2]) === phone) return cardResult(clients[index], visits, { added: true, positionConfirmed: repeated[12] === 'Confirmée' });
   if (repeated) return refuse('INVALID', 'Demande invalide.');
-  if (!isFreshCode(String(data.code || ''))) return refuse('EXPIRED_CODE', 'Ce QR code a expiré. Scanne celui affiché au salon.');
+  const settings = readSettings();
+  if (!settings.printCode || data.code !== settings.printCode) return refuse('WRONG_QR', 'Ce QR code n’est plus valable. Scanne celui affiché au salon.');
+
+  if (index !== -1 && clients[index][6] && dayKey(new Date(clients[index][6])) === dayKey(now)) {
+    return cardResult(clients[index], visits, { added: false });
+  }
+  const position = checkPosition(settings.position, data.position);
+  if (position === 'Loin') return refuse('TOO_FAR', 'Tu sembles loin du salon. Réessaie sur place, juste après ta coupe.');
 
   if (index === -1) {
     const name = String(data.nomPrenom || '').trim().replace(/\s+/g, ' ');
@@ -164,8 +180,6 @@ function addVisit(data) {
     const consent = data.marketingConsent === true;
     clients.push([now, safeText(name), phone, 0, 1, 0, '', Utilities.getUuid(), consent ? 'Oui' : 'Non', consent ? now : '']);
     index = clients.length - 1;
-  } else if (clients[index][6] && dayKey(new Date(clients[index][6])) === dayKey(now)) {
-    return cardResult(clients[index], visits, { added: false });
   }
 
   const client = clients[index];
@@ -183,11 +197,11 @@ function addVisit(data) {
   const draw = hasDraw ? Math.random() : 1;
   const prizeId = draw < WIN_RATE ? Math.floor(draw / WIN_RATE * (PRIZES.length - 1)) + 1 : 0;
   const visit = [now, client[1], phone, client[3], client[4], data.visitId, hasDraw ? 'Oui' : 'Non',
-    hasDraw ? prizeId : '', hasDraw ? PRIZES[prizeId] : '', prizeId ? newPrizeCode(visits) : '', '', ''];
+    hasDraw ? prizeId : '', hasDraw ? PRIZES[prizeId] : '', prizeId ? newPrizeCode(visits) : '', '', '', position];
   visitsSheet.appendRow(visit);
   clientsSheet.getRange(index + 2, 1, 1, CLIENT_HEADERS.length).setValues([client]);
   visits.push(visit);
-  return cardResult(client, visits, { added: true });
+  return cardResult(client, visits, { added: true, positionConfirmed: position === 'Confirmée' });
 }
 
 function readCard(data) {
@@ -215,7 +229,6 @@ function doPost(event) {
   try {
     const data = JSON.parse(event.postData.contents);
     if (data.action === 'card') return readCard(data);
-    if (data.action === 'screen') return isFreshCode(String(data.code || '')) ? jsonResult({ ok: true }) : refuse('WRONG_KEY', 'Clé incorrecte. Recopie celle de l’onglet « Écran du salon ».');
     if (data.action !== 'visit' && data.action !== 'reveal') return refuse('INVALID', 'Demande invalide.');
     lock.waitLock(30000);
     return data.action === 'visit' ? addVisit(data) : revealDraw(data);
@@ -231,7 +244,17 @@ function findPrize(code) {
   const sheet = openSheet(VISITS_SHEET);
   const rows = readRows(sheet, VISIT_HEADERS.length);
   const index = rows.findIndex(function (row) { return row[9] === code && row[10]; });
-  return index === -1 ? null : { sheet: sheet, number: index + 2, values: rows[index] };
+  return index === -1 ? null : { sheet: sheet, number: index + 2, values: rows[index], rows: rows };
+}
+
+// Résumé des coupes de la carte gagnante, à contrôler avant de remettre le lot.
+function visitSummary(match) {
+  const card = match.rows.filter(function (row) {
+    return String(row[2]) === String(match.values[2]) && row[4] === match.values[4] && Number(row[3]) <= Number(match.values[3]);
+  });
+  const doubtful = card.filter(function (row) { return row[12] !== 'Confirmée'; });
+  return card.length + ' coupes enregistrées, dont ' + doubtful.length + ' sans position confirmée'
+    + (doubtful.length ? ' : ' + doubtful.map(function (row) { return Utilities.formatDate(new Date(row[0]), TIMEZONE, 'dd/MM/yyyy'); }).join(', ') : '') + '.';
 }
 
 function consumePrizeCode(code) {
@@ -254,6 +277,6 @@ function redeemPrizeCode() {
   const match = findPrize(code);
   if (!match) { ui.alert('Code invalide ou carte pas encore grattée.'); return; }
   if (match.values[11]) { ui.alert('Ce code a déjà été utilisé.'); return; }
-  const decision = ui.alert('Code valide : ' + match.values[8], 'Client : ' + match.values[1] + '\nWhatsApp : ' + match.values[2] + '\nUtiliser ce code maintenant ?', ui.ButtonSet.YES_NO);
+  const decision = ui.alert('Code valide : ' + match.values[8], 'Client : ' + match.values[1] + '\nWhatsApp : ' + match.values[2] + '\n' + visitSummary(match) + '\n\nUtiliser ce code maintenant ?', ui.ButtonSet.YES_NO);
   if (decision === ui.Button.YES) ui.alert(consumePrizeCode(code));
 }

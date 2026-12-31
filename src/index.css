@@ -210,15 +210,22 @@ input::placeholder, textarea::placeholder { color: #7b7b7b; opacity: 1; }
 .prize-list strong { color: var(--gold-light); letter-spacing: .03em; }
 .form-action > .footnote { text-align: center; margin-top: 12px; }
 .form-action > .text-button { display: block; margin: 4px auto 0; }
-/* Écran du salon */
-.screen-stage { min-height: 100dvh; display: grid; place-items: center; padding: 24px; background: var(--background); text-align: center; }
-.screen-panel { display: grid; justify-items: center; gap: clamp(12px, 2.6vmin, 24px); width: min(100%, 720px); }
-.screen-panel > img { height: clamp(56px, 11vmin, 110px); border-radius: 12px; }
-.screen-panel h1 { font-size: clamp(28px, 6vmin, 54px); font-weight: 800; line-height: 1.1; letter-spacing: -.035em; }
-.screen-panel .screen-description { font-size: clamp(16px, 2.8vmin, 24px); }
-.screen-qr { width: min(80vw, 52vmin); padding: 3.5vmin; border-radius: 28px; background: #fff; }
-.screen-qr svg { display: block; width: 100%; height: auto; }
-.screen-form { width: min(100%, 380px); display: grid; gap: 16px; text-align: left; }
+.card-notice { margin-top: 14px; padding: 12px 14px; border-radius: 14px; background: var(--selection); color: #e6d6a4; font-size: 13.5px; line-height: 1.45; }
+
+/* Affiche à imprimer */
+.poster-stage { min-height: 100dvh; display: grid; justify-items: center; align-content: start; gap: 20px; padding: 24px; background: #2a2a2a; }
+.poster-form { width: min(100%, 420px); display: grid; gap: 14px; }
+.poster { width: min(100%, 560px); aspect-ratio: 210 / 297; display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: 7% 8%; background: #fff; color: #0a0a0a; text-align: center; container-type: inline-size; }
+.poster > img { width: 78cqw; border-radius: 2cqw; }
+.poster h1 { font-size: 10.5cqw; font-weight: 800; line-height: 1.05; letter-spacing: -.035em; }
+.poster svg { width: 58cqw; height: auto; }
+.poster ol { margin: 0; padding: 0; list-style: none; display: grid; gap: 1.6cqw; font-size: 4.3cqw; line-height: 1.3; }
+@media print {
+  @page { size: A4 portrait; margin: 0; }
+  .poster-stage { display: block; padding: 0; background: #fff; }
+  .poster-form { display: none; }
+  .poster { width: 210mm; height: 296mm; aspect-ratio: auto; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+}
 @keyframes stamp-in { from { transform: scale(1.7); opacity: 0; } to { transform: scale(1); opacity: 1; } }
 
 @keyframes screen-arrive { from { transform: translateX(8px); opacity: .75; } to { transform: translateX(0); opacity: 1; } }
